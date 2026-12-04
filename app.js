@@ -225,6 +225,27 @@ function textField(name, label, value, help, attrs, full, statusId) {
   '</div>';
 }
 
+function composeAddress(fields) {
+  const locality = [fields.city, fields.state].filter(Boolean).join(" - ");
+  return [fields.street, fields.number, fields.complement, fields.neighborhood, locality].filter(Boolean).join(", ");
+}
+
+function parseAddress(value) {
+  const parts = String(value || "").split(",").map(function (part) { return part.trim(); });
+  const result = { street: parts[0] || "", number: "", complement: "", neighborhood: "", city: "", state: "" };
+  if (/^\d+[A-Za-z]?$/.test(parts[1] || "")) {
+    result.number = parts[1];
+    if (parts.length > 2) result.complement = parts[2];
+    if (parts.length > 3) result.neighborhood = parts[3];
+  } else if (parts.length > 1) {
+    result.neighborhood = parts[1];
+  }
+  const locality = parts.slice(result.number ? 4 : 2).join(", ");
+  const match = locality.match(/^(.+)\s-\s([A-Z]{2})$/);
+  if (match) { result.city = match[1]; result.state = match[2]; }
+  return result;
+}
+
 async function lookupAddressByCep(value, isAddressEdited, revision) {
   const requestVersion = ++cepLookupVersion;
   const raw = String(value || "").trim();
@@ -255,7 +276,18 @@ async function lookupAddressByCep(value, isAddressEdited, revision) {
       if (status) status.textContent = "CEP localizado. Mantivemos o endereço que você digitou.";
       return;
     }
-    addressInput.value = address;
+    const parts = { street: result.logradouro, neighborhood: result.bairro, city: result.localidade, state: result.uf };
+    Object.keys(parts).forEach(function (key) {
+      const field = document.getElementById(key);
+      if (field) field.value = parts[key] || "";
+    });
+    const street = document.getElementById("street");
+    const number = document.getElementById("number");
+    const complement = document.getElementById("complement");
+    addressInput.value = street ? composeAddress(Object.assign(parts, {
+      number: number ? number.value : "",
+      complement: complement ? complement.value : "",
+    })) : address;
     addressInput.dispatchEvent(new Event("input", { bubbles: true }));
     if (status) status.textContent = "Endereço sugerido. Confira no comprovante e acrescente número e complemento.";
   } catch (_) {
@@ -361,14 +393,24 @@ function stepBody() {
       '</div>';
   }
   if (step === 3) {
+    const address = parseAddress(profile.address);
     return '<h2>Residência fiscal e origem dos recursos</h2>' +
       '<p>As informações definem quais comprovantes fazem sentido para este cenário.</p>' +
       '<div class="form-fields">' +
         selectField("tax_country", "País de residência fiscal", profile.tax_country, [
           ["Brasil", "Brasil"], ["Portugal", "Portugal"], ["Estados Unidos", "Estados Unidos"],
         ], "Informe o país em que você declara impostos; ele pode ser diferente da sua nacionalidade ou do endereço do comprovante.") +
-        textField("cep", "CEP de demonstração", profile.cep, "Para testar, use 01001-000. Ao completar os oito dígitos, enviamos somente o CEP ao ViaCEP; o endereço sugerido ficará no perfil fictício visível ao analista. Confira e complete número e complemento.", 'type="text" inputmode="numeric" autocomplete="off" required maxlength="9" pattern="[0-9]{5}-?[0-9]{3}" title="Informe oito dígitos, com ou sem hífen."', false, "cepLookupStatus") +
-        textField("address", "Endereço fictício", profile.address, "O comprovante precisa corresponder ao endereço informado.", 'type="text" autocomplete="off" required maxlength="160" minlength="5"', true) +
+        '<fieldset class="address-fieldset"><legend>Endereço</legend><p class="hint">O CEP sugere os campos disponíveis. Confira com seu comprovante e preencha o que faltar.</p>' +
+        '<div class="address-grid">' +
+        textField("cep", "CEP", profile.cep, "Só o CEP é consultado no ViaCEP.", 'type="text" inputmode="numeric" autocomplete="postal-code" required maxlength="9" pattern="[0-9]{5}-?[0-9]{3}" title="Informe oito dígitos, com ou sem hífen."', false, "cepLookupStatus") +
+        textField("street", "Rua ou logradouro", address.street, "Confira se corresponde ao comprovante.", 'type="text" autocomplete="address-line1" required maxlength="100" minlength="2"') +
+        textField("number", "Número", address.number, "Se não houver número, informe S/N.", 'type="text" autocomplete="off" required maxlength="20"') +
+        textField("complement", "Complemento (opcional)", address.complement, "Apartamento, bloco ou sala, se houver.", 'type="text" autocomplete="address-line2" maxlength="80"') +
+        textField("neighborhood", "Bairro (opcional)", address.neighborhood, "Confira no comprovante.", 'type="text" autocomplete="address-level3" maxlength="80"') +
+        textField("city", "Cidade (opcional)", address.city, "Confira no comprovante.", 'type="text" autocomplete="address-level2" maxlength="80"') +
+        textField("state", "Estado ou região (opcional)", address.state, "Use a sigla do estado no Brasil.", 'type="text" autocomplete="address-level1" maxlength="40"') +
+        textField("address", "Endereço completo", profile.address, "Resumo usado para conferir o comprovante; atualizado pelos campos acima.", 'type="text" readonly required maxlength="240"', true) +
+        '</div></fieldset>' +
         selectField("source_of_funds", "Origem dos recursos", profile.source_of_funds, [
           ["Salário", "Salário"], ["Reserva própria", "Reserva própria"], ["Venda de ativo", "Venda de ativo"],
         ], "Esta informação contextualiza o investimento e sempre pode exigir revisão humana.", true) +
@@ -519,9 +561,19 @@ function renderWizard() {
   const cepInput = document.getElementById("cep");
   const addressInput = document.getElementById("address");
   let addressEdited = false;
-  if (addressInput) addressInput.addEventListener("input", function () { addressEdited = true; });
+  ["street", "number", "complement", "neighborhood", "city", "state"].forEach(function (id) {
+    const field = document.getElementById(id);
+    if (field) field.addEventListener("input", function () {
+      addressEdited = true;
+      const parts = {};
+      ["street", "number", "complement", "neighborhood", "city", "state"].forEach(function (key) {
+        const part = document.getElementById(key);
+        parts[key] = part ? part.value.trim() : "";
+      });
+      addressInput.value = composeAddress(parts);
+    });
+  });
   if (cepInput) cepInput.addEventListener("input", function () {
-    addressEdited = false;
     return lookupAddressByCep(cepInput.value, function () { return addressEdited; }, formSessionRevision);
   });
   form.addEventListener("input", function () {
@@ -596,6 +648,10 @@ async function saveCurrentFields(form, quiet, revision) {
   if (revision !== sessionRevision) return false;
   clearTimeout(saveHandle);
   const fields = Object.fromEntries(new FormData(form).entries());
+  if (fields.street !== undefined) {
+    fields.address = composeAddress(fields);
+    ["street", "number", "complement", "neighborhood", "city", "state"].forEach(function (key) { delete fields[key]; });
+  }
   const status = document.getElementById("saveState");
   if (status && !quiet) status.textContent = "Salvando...";
   try {
@@ -946,12 +1002,12 @@ function renderSyntheticOpinion(opinion) {
     return '<article class="source-card" id="source-' + escapeHtml(source.id) + '"><h4>' + escapeHtml(source.title) + '</h4><p>' + escapeHtml(source.id) + ' · fonte sintética da demonstração</p><p>' + escapeHtml(source.description) + '</p></article>';
   }).join("");
   const unknowns = (opinion.unknowns || []).map(function (item) { return '<li>' + escapeHtml(item) + '</li>'; }).join("");
-  return '<section class="notice' + tone + ' top-gap"><h3>Parecer orientativo · regras e fontes fictícias</h3>' +
-    '<p><strong>Risco sugerido: ' + escapeHtml(opinion.risk_level) + '.</strong> ' + escapeHtml(opinion.summary) + '</p>' +
-    (evidence ? '<h4>Evidências</h4><ul class="check-list">' + evidence + '</ul>' : '') +
-    '<h4>O que não foi possível verificar</h4><ul>' + unknowns + '</ul>' +
-    (sources ? '<h4>Fontes sintéticas vinculadas</h4>' + sources : '') +
-    '<p><strong>A decisão final permanece com a pessoa analista.</strong> Nada aqui consulta listas reais nem decide uma conta.</p></section>';
+  return '<section class="analyst-opinion' + tone + ' top-gap"><div class="opinion-heading"><div><span class="eyebrow">Parecer orientativo</span><h3>Fontes fictícias · decisão humana</h3></div>' + badge(opinion.risk_level, tone ? "alert" : "success") + '</div>' +
+    '<p>' + escapeHtml(opinion.summary) + '</p>' +
+    '<details class="analyst-details"><summary>Ver evidências e fontes (' + (opinion.evidence || []).length + ')</summary>' +
+      (evidence ? '<h4>Evidências</h4><ul class="check-list">' + evidence + '</ul>' : '') + (sources ? '<h4>Fontes sintéticas vinculadas</h4>' + sources : '') +
+    '</details><details class="analyst-details"><summary>O que não foi possível verificar (' + (opinion.unknowns || []).length + ')</summary><ul>' + unknowns + '</ul></details>' +
+    '<p class="hint"><strong>A decisão final permanece com a pessoa analista.</strong> Nenhuma lista real é consultada.</p></section>';
 }
 
 function renderAuditLog(entries) {
@@ -977,7 +1033,9 @@ function renderCaseDetail(item) {
     item.state === "in_review" ? "pending" :
     "neutral";
   const decisionTone = item.state === "in_review" ? " warning" : ["pending_docs", "rejected"].includes(item.state) ? " error" : "";
-  const docs = item.documents.map(function (doc) { return renderDocument(doc, false); }).join("");
+  const docs = item.documents.map(function (doc) {
+    return '<details class="analyst-document"><summary><span>' + escapeHtml(doc.label) + '</span>' + badge(statusInfo(doc.status, doc.expired).text, statusInfo(doc.status, doc.expired).tone) + '</summary>' + renderDocument(doc, false) + '</details>';
+  }).join("");
   const canRequestUpdate = ["in_review", "pending_docs"].includes(item.state) && item.documents.some(function (doc) {
     return doc.status === "Ilegível" || doc.status === "Divergência" || doc.status === "Pendente" || doc.expired;
   });
@@ -998,23 +1056,21 @@ function renderCaseDetail(item) {
       (canRequestUpdate ? '<button class="button secondary" type="button" data-review="request_update" data-case="' + escapeHtml(item.id) + '">Solicitar nova versão fictícia</button>' : '') +
       '<button class="button" type="button" data-review="approve_case" data-case="' + escapeHtml(item.id) + '">Aprovar (simulação)</button><button class="button danger" type="button" data-review="reject_case" data-case="' + escapeHtml(item.id) + '">Recusar (simulação)</button></div></div>'
     : canRequestUpdate ? '<div class="analyst-actions"><button class="button secondary" type="button" data-review="request_update" data-case="' + escapeHtml(item.id) + '">Solicitar nova versão fictícia</button></div>' : '';
-  return '<section class="panel">' +
+  return '<section class="panel analyst-case-detail">' +
     '<div class="panel-title"><div><span class="eyebrow">' + escapeHtml(item.id) + ' · ' + escapeHtml(item.persona) + '</span>' +
       '<h2 class="heading-top-small">' + escapeHtml(item.profile.full_name) + '</h2><p>' + escapeHtml(item.profile.email) + '</p></div>' + badge(state, tone) + '</div>' +
-    '<dl class="summary-list">' +
+    '<section class="analyst-section"><h3>Dados principais</h3><dl class="summary-list analyst-facts">' +
       '<div class="summary-row"><dt>CPF fictício</dt><dd>' + escapeHtml(item.profile.cpf) + '</dd></div>' +
       '<div class="summary-row"><dt>Residência fiscal</dt><dd>' + escapeHtml(item.profile.tax_country) + '</dd></div>' +
       '<div class="summary-row"><dt>CEP</dt><dd>' + escapeHtml(item.profile.cep) + '</dd></div>' +
       '<div class="summary-row"><dt>Origem declarada</dt><dd>' + escapeHtml(item.profile.source_of_funds) + '</dd></div>' +
-    '</dl>' +
+    '</dl></section>' +
     '<div class="notice' + decisionTone + ' top-gap"><strong>Decisão humana simulada</strong><p>' + escapeHtml(item.decision || "A pessoa ainda não enviou o cadastro.") + '</p></div>' +
-    '<h3 class="section-gap">Checagens automáticas</h3>' +
+    '<section class="analyst-section"><h3>Checagens automáticas</h3>' +
     '<ul class="check-list">' + (autoChecks || '<li>Ainda não executadas.</li>') + '</ul>' +
-    humanReview +
-    renderSyntheticOpinion(item.synthetic_opinion) +
-    missing +
-    '<h3 class="section-gap">Cofre de documentos</h3><div class="document-list">' + docs + '</div>' +
-    decisionControls + renderAuditLog(item.audit_log) +
+    humanReview + '</section>' + renderSyntheticOpinion(item.synthetic_opinion) +
+    '<section class="analyst-section"><h3>Documentos <span class="badge neutral">' + item.documents.length + '</span></h3>' + missing + '<div class="analyst-document-list">' + docs + '</div></section>' +
+    '<section class="analyst-section"><h3>Decisão e histórico</h3>' + decisionControls + renderAuditLog(item.audit_log) + '</section>' +
     '<div class="notice error top-gap" id="analystReviewStatus" role="status" aria-live="polite" hidden></div>' +
     '<p class="hint">A decisão registrada neste painel não aprova uma conta real.</p>' +
   '</section>';
@@ -1022,8 +1078,8 @@ function renderCaseDetail(item) {
 
 function renderSelectiveDisclosure(item) {
   if (!item) return "";
-  return '<section class="panel top-gap"><span class="eyebrow">Divulgação seletiva · demonstração</span>' +
-    '<h2 class="heading-top-small">Prova de atributo (simulação)</h2>' +
+  return '<section class="analyst-section analyst-selective"><span class="eyebrow">Divulgação seletiva · demonstração</span>' +
+    '<h3 class="heading-top-small">Prova de atributo (simulação)</h3>' +
     '<p>Peça somente a residência fiscal do perfil fictício selecionado.</p>' +
     '<button class="button secondary" id="attributeProofButton" type="button">Mostrar somente residência fiscal</button>' +
     '<div class="notice top-gap" id="attributeProofStatus" role="status" aria-live="polite" hidden></div>' +

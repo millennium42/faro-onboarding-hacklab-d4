@@ -152,6 +152,14 @@ test("keeps the existing address when a CEP is not found", async () => {
   assert.match(cepLookupStatus.textContent, /CEP não encontrado/);
 });
 
+test("composes structured addresses and parses existing demo addresses", () => {
+  const { context } = loadApp(() => Promise.resolve(response({})));
+  assert.equal(vm.runInContext("composeAddress({ street: 'Rua das Flores', number: '42', complement: 'apto 3', neighborhood: 'Centro', city: 'São Paulo', state: 'SP' })", context), "Rua das Flores, 42, apto 3, Centro, São Paulo - SP");
+  assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext("parseAddress('Rua das Amostras, 100')", context))), {
+    street: "Rua das Amostras", number: "100", complement: "", neighborhood: "", city: "", state: "",
+  });
+});
+
 test("opens extracted document fields in a modal and restores focus", () => {
   const { context, app, focus, documentDetailButton, closeDocumentDialog, documentDetailContent, documentDialog } = loadWizardApp(() => Promise.resolve(response({})));
   vm.runInContext("caseData = { id: 'TESTE-001', persona: 'Jornada regular', state: 'draft', profile: { experience: 'Estou começando' }, documents: [{ id: 'identity', label: 'Identidade fictícia', purpose: 'Confirma os dados de identidade.', status: 'Legível', expired: false, classification: 'identidade', file_name: 'identidade.png', extraction_confirmed: false, extracted: { Nome: 'Ana Exemplo', CPF: '123.456.789-09' } }] }; step = 4; renderWizard()", context);
@@ -581,7 +589,7 @@ test("analyst opinion links synthetic evidence and offers explicit decisions", (
     state: "in_review",
     persona: "Renda internacional",
     profile: { full_name: "Nina Demonstração", email: "nina@example.com", cpf: "987.654.321-00", tax_country: "Brasil", cep: "34567-890", source_of_funds: "Venda de ativo" },
-    documents: [],
+    documents: [{ id: "residencia", label: "Comprovante de residência", status: "Pendente", expired: false, extracted: {}, reason: "Aguardando conferência humana." }],
     automatic_checks: ["Formato conferido"],
     human_review_reasons: ["Possível homonímia"],
     missing_documents: [],
@@ -595,6 +603,9 @@ test("analyst opinion links synthetic evidence and offers explicit decisions", (
     audit_log: [{ occurred_at: "2026-12-03T15:04:05.123456+00:00", actor: "Analista (simulação)", action: "reject_case", reason: "Motivo verificável.", risk_level: "Baixo neste cenário fictício", source_ids: ["SAN-GLINA-SYN-001"] }],
   };
   const html = vm.runInContext("renderCaseDetail(" + JSON.stringify(item) + ")", context);
+  assert.match(html, /class="analyst-section"><h3>Checagens automáticas/);
+  assert.match(html, /class="analyst-document"><summary><span>Comprovante/);
+  assert.match(html, /Ver evidências e fontes/);
   assert.match(html, /href="#source-SAN-GLINA-SYN-001"/);
   assert.match(html, /id="source-SAN-GLINA-SYN-001"/);
   const audit = html.slice(html.indexOf('<details class="audit-log'));
