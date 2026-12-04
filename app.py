@@ -46,7 +46,7 @@ COUNTRIES = {"Brasil", "Portugal", "Estados Unidos"}
 EXPERIENCE = {"Estou começando", "Já invisto", "Tenho renda internacional"}
 FUNDS = {"Salário", "Reserva própria", "Venda de ativo"}
 SESSIONS: dict[str, dict] = {}
-SUBMISSIONS: dict[str, dict] = {}
+SUBMISSIONS: dict[str, dict[str, dict]] = {}
 # shortcut: serialize this in-memory demo's writes; use per-case locks before production traffic.
 WRITE_LOCK = RLock()
 
@@ -413,6 +413,10 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, _format: str, *_args) -> None:
         return
 
+    def secure_cookie_suffix(self) -> str:
+        forwarded_proto = self.headers.get("X-Forwarded-Proto", "").split(",", 1)[0].strip().casefold()
+        return "; Secure" if COOKIE_SECURE or forwarded_proto == "https" else ""
+
     def send_json(self, status: int, payload: dict, cookie: str | None = None) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -471,11 +475,23 @@ class Handler(BaseHTTPRequestHandler):
         if not morsel:
             return None
         token = morsel.value
-        session = SESSIONS.get(token)
-        if session and session["expires"] > time.time():
-            return session
-        SESSIONS.pop(token, None)
-        return None
+        with WRITE_LOCK:
+            session = SESSIONS.get(token)
+            if session and session["expires"] > time.time():
+                return session
+            SESSIONS.pop(token, None)
+            if session:
+                SUBMISSIONS.pop(session.get("workspace_id"), None)
+            return None
+
+    @staticmethod
+    def purge_expired_sessions() -> None:
+        with WRITE_LOCK:
+            now = time.time()
+            for token, session in list(SESSIONS.items()):
+                if session["expires"] <= now:
+                    SESSIONS.pop(token, None)
+                    SUBMISSIONS.pop(session.get("workspace_id"), None)
 
     def require_investor(self) -> tuple[dict, dict]:
         session = self.current_session()
@@ -484,7 +500,7 @@ class Handler(BaseHTTPRequestHandler):
         if session["role"] != "investor":
             raise RequestError(403, "Esta área é exclusiva do perfil de teste.")
         with WRITE_LOCK:
-            submission = SUBMISSIONS.get(session["profile_id"])
+            submission = SUBMISSIONS.get(session["workspace_id"], {}).get(session["profile_id"])
             if submission:
                 session["case"] = deepcopy(submission["case"])
         return session, session["case"]
@@ -502,7 +518,7 @@ class Handler(BaseHTTPRequestHandler):
         with WRITE_LOCK:
             submissions = {
                 profile_id: deepcopy(submission["case"])
-                for profile_id, submission in SUBMISSIONS.items()
+                for profile_id, submission in SUBMISSIONS.get(session.get("workspace_id"), {}).items()
             }
             session["cases"].update(submissions)
             return deepcopy(session["cases"])
@@ -510,12 +526,14 @@ class Handler(BaseHTTPRequestHandler):
     @staticmethod
     def publish_case(session: dict, case: dict) -> None:
         profile_id = session.get("profile_id")
-        existing = SUBMISSIONS.get(profile_id)
+        workspace_id = session.get("workspace_id")
+        submissions = SUBMISSIONS.setdefault(workspace_id, {}) if workspace_id else {}
+        existing = submissions.get(profile_id)
         can_continue = existing and (
             existing["session_token"] == session["token"] or session.get("continuing_submission")
         )
         if profile_id and (case["state"] != "draft" or can_continue):
-            SUBMISSIONS[profile_id] = {"session_token": session["token"], "case": deepcopy(case)}
+            submissions[profile_id] = {"session_token": session["token"], "case": deepcopy(case)}
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
@@ -533,7 +551,11 @@ class Handler(BaseHTTPRequestHandler):
                 session = self.current_session()
                 self.send_json(
                     200,
-                    {"role": session["role"], "profile_id": session.get("profile_id")}
+                    {
+                        "role": session["role"],
+                        "profile_id": session.get("profile_id"),
+                        "return_profile_id": session.get("return_profile_id"),
+                    }
                     if session
                     else {"role": "anonymous"},
                 )
@@ -687,13 +709,23 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/session/start":
                 profile_id = data.get("profile_id")
+                self.purge_expired_sessions()
+                old_session = self.current_session()
+                workspace_id = old_session.get("workspace_id") if old_session else secrets.token_urlsafe(24)
+                workspace_submissions = SUBMISSIONS.get(workspace_id, {})
                 # shortcut: demo clients self-select roles; bind identity server-side before using real data.
                 if profile_id == "ANALISTA":
-                    session = {"role": "analyst", "cases": deepcopy(CASES)}
-                    for submitted_id, submission in SUBMISSIONS.items():
+                    session = {"role": "analyst", "cases": deepcopy(CASES), "workspace_id": workspace_id}
+                    for submitted_id, submission in workspace_submissions.items():
                         session["cases"][submitted_id] = deepcopy(submission["case"])
+                    return_profile_id = (
+                        old_session.get("profile_id") if old_session and old_session["role"] == "investor"
+                        else old_session.get("return_profile_id") if old_session else None
+                    )
+                    if return_profile_id:
+                        session["return_profile_id"] = return_profile_id
                 elif isinstance(profile_id, str) and profile_id in CASES:
-                    submission = SUBMISSIONS.get(profile_id)
+                    submission = workspace_submissions.get(profile_id)
                     case = deepcopy(submission["case"] if submission else CASES[profile_id])
                     if FARO_USABILITY_TEST_MODE and profile_id == "TESTE-001" and not submission:
                         for field in (
@@ -704,12 +736,12 @@ class Handler(BaseHTTPRequestHandler):
                     session = {
                         "role": "investor",
                         "profile_id": profile_id,
+                        "workspace_id": workspace_id,
                         "continuing_submission": bool(submission),
                         "case": case,
                     }
                 else:
                     raise RequestError(400, "Selecione um dos perfis fictícios disponíveis.")
-                old_session = self.current_session()
                 if old_session:
                     cookie = SimpleCookie()
                     cookie.load(self.headers.get("Cookie", ""))
@@ -720,9 +752,17 @@ class Handler(BaseHTTPRequestHandler):
                 session["token"] = token
                 session["expires"] = time.time() + SESSION_TTL
                 SESSIONS[token] = session
-                secure = "; Secure" if COOKIE_SECURE else ""
+                secure = self.secure_cookie_suffix()
                 cookie = f"demo_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_TTL}{secure}"
-                self.send_json(200, {"role": session["role"], "profile_id": session.get("profile_id")}, cookie)
+                self.send_json(
+                    200,
+                    {
+                        "role": session["role"],
+                        "profile_id": session.get("profile_id"),
+                        "return_profile_id": session.get("return_profile_id"),
+                    },
+                    cookie,
+                )
             elif path == "/api/session/end":
                 session = self.current_session()
                 if session:
@@ -731,7 +771,8 @@ class Handler(BaseHTTPRequestHandler):
                     morsel = cookie.get("demo_session")
                     if morsel:
                         SESSIONS.pop(morsel.value, None)
-                secure = "; Secure" if COOKIE_SECURE else ""
+                    SUBMISSIONS.pop(session.get("workspace_id"), None)
+                secure = self.secure_cookie_suffix()
                 expired = f"demo_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}"
                 self.send_json(200, {"ok": True}, expired)
             elif path == "/api/analyst/attribute-proof":
@@ -968,8 +1009,9 @@ class Handler(BaseHTTPRequestHandler):
                         record_analyst_action(case, action, reason.strip())
                 else:
                     raise RequestError(400, "Ação de revisão inválida.")
-                if profile_id in SUBMISSIONS:
-                    SUBMISSIONS[profile_id]["case"] = deepcopy(case)
+                submissions = SUBMISSIONS.get(session["workspace_id"], {})
+                if profile_id in submissions:
+                    submissions[profile_id]["case"] = deepcopy(case)
                 self.send_json(200, analyst_case_payload(case))
             else:
                 self.send_error(404)

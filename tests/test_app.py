@@ -36,13 +36,15 @@ class OnboardingApiTests(unittest.TestCase):
     def new_opener():
         return build_opener(HTTPCookieProcessor(CookieJar()))
 
-    def request(self, opener, path, method="GET", payload=None):
+    def request(self, opener, path, method="GET", payload=None, headers=None):
         data = None if payload is None else json.dumps(payload).encode("utf-8")
+        request_headers = {"Content-Type": "application/json"} if data is not None else {}
+        request_headers.update(headers or {})
         request = Request(
             self.base_url + path,
             data=data,
             method=method,
-            headers={"Content-Type": "application/json"} if data is not None else {},
+            headers=request_headers,
         )
         try:
             response = opener.open(request, timeout=3)
@@ -141,15 +143,68 @@ class OnboardingApiTests(unittest.TestCase):
         self.assertEqual(other_case["profile"]["full_name"], "Rafael Fictício")
 
     def test_usability_mode_preserves_an_existing_submission(self):
-        submitted = app.fresh_cases()["TESTE-001"]
-        submitted["state"] = "in_review"
-        app.SUBMISSIONS["TESTE-001"] = {"session_token": "prior-token", "case": submitted}
-
         with patch.object(app, "FARO_USABILITY_TEST_MODE", True):
+            self.start_profile(self.opener, "TESTE-001")
+            session = next(item for item in app.SESSIONS.values() if item.get("profile_id") == "TESTE-001")
+            session["case"]["profile"]["full_name"] = "Marina Teste Persistida"
+            session["case"]["state"] = "in_review"
+            app.Handler.publish_case(session, session["case"])
             self.start_profile(self.opener, "TESTE-001")
             _, case, _ = self.request(self.opener, "/api/profile")
 
         self.assertEqual(case["state"], "in_review")
+        self.assertEqual(case["profile"]["full_name"], "Marina Teste Persistida")
+
+    def test_submitted_cases_are_isolated_and_cleared_when_the_session_ends(self):
+        self.start_profile(self.opener, "TESTE-001")
+        self.request(self.opener, "/api/profile", "PUT", {"full_name": "Marina Privada Ficticia"})
+        self.confirm_readable_documents(self.opener)
+        status, submitted, _ = self.request(
+            self.opener,
+            "/api/verification/run",
+            "POST",
+            {"terms_reviewed": True},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(submitted["state"], "in_review")
+
+        other = self.new_opener()
+        self.start_profile(other, "TESTE-001")
+        _, other_profile, _ = self.request(other, "/api/profile")
+        self.assertEqual(other_profile["profile"]["full_name"], "Marina Exemplo")
+        other_session = self.start_profile(other, "ANALISTA")
+        self.assertEqual(other_session["return_profile_id"], "TESTE-001")
+        _, other_cases, _ = self.request(other, "/api/cases")
+        other_case = next(case for case in other_cases if case["id"] == "TESTE-001")
+        self.assertEqual(other_case["profile"]["full_name"], "Marina Exemplo")
+
+        analyst_session = self.start_profile(self.opener, "ANALISTA")
+        self.assertEqual(analyst_session["return_profile_id"], "TESTE-001")
+        _, current_session, _ = self.request(self.opener, "/api/session")
+        self.assertEqual(current_session["return_profile_id"], "TESTE-001")
+        _, own_cases, _ = self.request(self.opener, "/api/cases")
+        own_case = next(case for case in own_cases if case["id"] == "TESTE-001")
+        self.assertEqual(own_case["profile"]["full_name"], "Marina Privada Ficticia")
+        self.assertEqual(own_case["state"], "in_review")
+
+        self.request(self.opener, "/api/session/end", "POST", {})
+        self.start_profile(self.opener, "TESTE-001")
+        _, fresh_profile, _ = self.request(self.opener, "/api/profile")
+        self.assertEqual(fresh_profile["profile"]["full_name"], "Marina Exemplo")
+
+    def test_starting_a_session_cleans_expired_demo_workspaces(self):
+        expired_case = app.fresh_cases()["TESTE-001"]
+        expired_case["profile"]["full_name"] = "Dado Fictício Expirado"
+        app.SESSIONS["expired-token"] = {"expires": app.time.time() - 1, "workspace_id": "expired-workspace"}
+        app.SUBMISSIONS["expired-workspace"] = {
+            "TESTE-001": {"session_token": "expired-token", "case": expired_case}
+        }
+
+        self.start_profile(self.opener, "TESTE-001")
+
+        self.assertNotIn("expired-token", app.SESSIONS)
+        self.assertNotIn("expired-workspace", app.SUBMISSIONS)
+        _, case, _ = self.request(self.opener, "/api/profile")
         self.assertEqual(case["profile"]["full_name"], "Marina Exemplo")
 
     def test_profile_role_cannot_read_analyst_vault_or_other_cases(self):
@@ -164,6 +219,19 @@ class OnboardingApiTests(unittest.TestCase):
         status, _, _ = self.request(self.opener, "/api/cases/TESTE-002")
         self.assertEqual(status, 404)
 
+    def test_session_cookie_is_secure_when_render_forwards_https(self):
+        with patch.object(app, "COOKIE_SECURE", False):
+            status, _, headers = self.request(
+                self.opener,
+                "/api/session/start",
+                "POST",
+                {"profile_id": "TESTE-001"},
+                {"X-Forwarded-Proto": "https"},
+            )
+
+        self.assertEqual(status, 200)
+        self.assertIn("; Secure", headers["Set-Cookie"])
+
     def test_selective_attribute_demo_is_analyst_only_and_returns_one_allowlisted_attribute(self):
         self.start_profile(self.opener, "TESTE-001")
         status, _, _ = self.request(
@@ -174,7 +242,7 @@ class OnboardingApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 403)
 
-        analyst = self.new_opener()
+        analyst = self.opener
         self.start_profile(analyst, "ANALISTA")
         status, proof, _ = self.request(
             analyst,
@@ -494,7 +562,7 @@ class OnboardingApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(submitted["state"], "in_review")
 
-        analyst = self.new_opener()
+        analyst = self.opener
         self.start_profile(analyst, "ANALISTA")
         status, case, _ = self.request(analyst, "/api/cases/TESTE-003")
         self.assertEqual(status, 200)
@@ -507,6 +575,7 @@ class OnboardingApiTests(unittest.TestCase):
         self.assertTrue(any("fictícia" in item["source_title"].casefold() for item in opinion["evidence"]))
         self.assertTrue(any("real" in item.casefold() for item in opinion["unknowns"]))
 
+        self.start_profile(self.opener, "TESTE-003")
         _, investor_case, _ = self.request(self.opener, "/api/profile")
         self.assertNotIn("synthetic_opinion", investor_case)
         self.assertNotIn("audit_log", investor_case)
@@ -527,7 +596,7 @@ class OnboardingApiTests(unittest.TestCase):
         self.start_profile(self.opener, "TESTE-001")
         self.confirm_readable_documents(self.opener)
         self.request(self.opener, "/api/verification/run", "POST", {"terms_reviewed": True})
-        analyst = self.new_opener()
+        analyst = self.opener
         self.start_profile(analyst, "ANALISTA")
 
         status, invalid, _ = self.request(
@@ -561,6 +630,7 @@ class OnboardingApiTests(unittest.TestCase):
         self.assertIn("decisão humana", conflict["error"])
         _, final_case, _ = self.request(analyst, "/api/cases/TESTE-001")
         self.assertEqual(final_case["state"], "rejected")
+        self.start_profile(self.opener, "TESTE-001")
         _, investor_case, _ = self.request(self.opener, "/api/profile")
         self.assertEqual(investor_case["state"], "rejected")
 
@@ -616,7 +686,7 @@ class OnboardingApiTests(unittest.TestCase):
         self.assertEqual(second_submission["state"], "in_review")
         self.assertIn("País no documento difere do cadastro", second_submission["human_review_reasons"])
 
-        analyst = self.new_opener()
+        analyst = self.opener
         self.start_profile(analyst, "ANALISTA")
         stale_analyst = self.new_opener()
         self.start_profile(stale_analyst, "ANALISTA")
@@ -630,6 +700,7 @@ class OnboardingApiTests(unittest.TestCase):
         self.assertEqual(review["state"], "pending_docs")
         self.assertIn("Comprovante de residência fiscal", review["missing_documents"])
         audit_count = len(review["audit_log"])
+        self.start_profile(self.opener, "TESTE-003")
         status, repeated_verification, _ = self.request(
             self.opener,
             "/api/verification/run",
@@ -639,6 +710,7 @@ class OnboardingApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(repeated_verification["state"], "pending_docs")
         self.assertEqual(repeated_verification["decision"], review["decision"])
+        self.start_profile(self.opener, "ANALISTA")
         _, after_retry, _ = self.request(analyst, "/api/cases/TESTE-003")
         self.assertEqual(len(after_retry["audit_log"]), audit_count)
 
@@ -663,9 +735,9 @@ class OnboardingApiTests(unittest.TestCase):
         self.assertIn("decisão humana", rejected_stale_review["error"])
         status, latest_for_stale_analyst, _ = self.request(stale_analyst, "/api/cases/TESTE-003")
         self.assertEqual(status, 200)
-        self.assertEqual(latest_for_stale_analyst["state"], "pending_docs")
+        self.assertEqual(latest_for_stale_analyst["state"], "draft")
 
-        resumed_investor = self.new_opener()
+        resumed_investor = self.opener
         self.start_profile(resumed_investor, "TESTE-003")
         _, investor_case, _ = self.request(resumed_investor, "/api/profile")
         self.assertEqual(investor_case["state"], "pending_docs")
@@ -682,7 +754,7 @@ class OnboardingApiTests(unittest.TestCase):
         self.assertEqual(residence["extracted"]["País"], "Brasil")
         self.assertEqual(residence["history"][0]["extracted"]["País"], "Portugal")
 
-        resumed_again = self.new_opener()
+        resumed_again = self.opener
         self.start_profile(resumed_again, "TESTE-003")
         _, reopened_case, _ = self.request(resumed_again, "/api/profile")
         self.assertEqual(reopened_case["state"], "draft")
@@ -771,7 +843,7 @@ class OnboardingApiTests(unittest.TestCase):
         self.assertEqual(retried_submission["state"], submitted["state"])
         self.assertEqual(retried_submission["decision"], submitted["decision"])
 
-        analyst = self.new_opener()
+        analyst = self.opener
         self.start_profile(analyst, "ANALISTA")
         status, completed, _ = self.request(
             analyst,
@@ -792,6 +864,7 @@ class OnboardingApiTests(unittest.TestCase):
         self.assertEqual(retried_review["state"], completed["state"])
         self.assertEqual(retried_review["decision"], completed["decision"])
         self.assertEqual(len(retried_review["audit_log"]), 1)
+        self.start_profile(self.opener, "TESTE-001")
         _, updated_for_investor, _ = self.request(self.opener, "/api/profile")
         self.assertEqual(updated_for_investor["state"], "approved")
         status, repeated_verification, _ = self.request(
@@ -806,7 +879,8 @@ class OnboardingApiTests(unittest.TestCase):
         _, updated_for_investor, _ = self.request(self.opener, "/api/profile")
         self.assertEqual(updated_for_investor["state"], "approved")
 
-        submitted_case = app.SUBMISSIONS["TESTE-001"]["case"]
+        investor_session = next(item for item in app.SESSIONS.values() if item.get("profile_id") == "TESTE-001")
+        submitted_case = app.SUBMISSIONS[investor_session["workspace_id"]]["TESTE-001"]["case"]
         identity_doc = next(doc for doc in submitted_case["documents"] if doc["id"] == "identidade")
         identity_doc["status"] = "Pendente"
         _, updated_for_investor, _ = self.request(self.opener, "/api/profile")

@@ -18,9 +18,9 @@ Abra http://127.0.0.1:8765. O servidor aceita conexões somente do próprio comp
 
 Para um estudo com participantes, ative o modo de teste antes de iniciar: no PowerShell, `$env:FARO_USABILITY_TEST_MODE='1'; python app.py`; no macOS/Linux, `FARO_USABILITY_TEST_MODE=1 python app.py`. TESTE-001 começa com os campos em branco, mas mantém os documentos OCR fictícios para conferência. Reinicie o servidor entre participantes para limpar sessões e submissões. Sem essa variável, o fluxo permanece pré-preenchido para demonstração.
 
-O padrão é local. Em um host HTTPS, configure `HOST=0.0.0.0`, `PORT` conforme o host e `COOKIE_SECURE=1`; nunca use esse endereço de escuta em uma rede pública sem HTTPS.
+O padrão é local. Em um host HTTPS, configure `HOST=0.0.0.0` e `PORT` conforme o host; se o proxy informar `X-Forwarded-Proto: https`, o cookie de sessão recebe `Secure` automaticamente. Em outro host, configure `COOKIE_SECURE=1`; nunca use esse endereço de escuta em uma rede pública sem HTTPS.
 
-Para executar as verificações automatizadas, rode `python -B -m unittest discover -s tests -v` e `node --test tests/test_app_js.cjs`. Na última execução local após a publicação: 24/24 testes Python, 24/24 JavaScript e `node --check app.js` passaram.
+Para executar as verificações automatizadas, rode `python -B -m unittest discover -s tests -v` e `node --test tests/test_app_js.cjs`. Na revisão local de 04/12/2026, passaram 27/27 testes Python, 26/26 JavaScript, `python -B -m py_compile app.py`, `node --check app.js` e `git diff --check`.
 
 ### E2E manual: resposta de envio perdida
 
@@ -54,7 +54,7 @@ Perfis, documentos e campos pré-preenchidos são fictícios. Ao completar um CE
 | Resumo dos termos | Explica em português o pedido de análise, os usos dos documentos e o limite da autorização demonstrativa. |
 | Residência fiscal na divulgação seletiva | A demonstração mostra como responder a uma pergunta de atributo sem incluir nome, CPF, endereço, nascimento ou origem dos recursos naquela resposta. |
 
-O fluxo tem cinco etapas, progresso visível, estimativa inicial total de até cinco minutos e cronômetro decorrido. A interface informa que a estimativa ainda não foi validada com iniciantes. Validações mostram o campo e a correção esperada. O cofre filtra por classificação, validade, campos extraídos e perguntas simples em português. O servidor aplica o acesso por perfil aos endpoints. Cada sessão mantém seu próprio rascunho; casos enviados para revisão aparecem no painel de analista, que pode consultar os três perfis fictícios.
+O fluxo tem cinco etapas, progresso visível, estimativa inicial total de até cinco minutos e cronômetro decorrido. A interface informa que a estimativa ainda não foi validada com iniciantes. Validações mostram o campo e a correção esperada. O cofre filtra por classificação, validade, campos extraídos e perguntas simples em português. O servidor associa os envios a um workspace aleatório da sessão de demonstração: alternar entre cadastro e painel no mesmo navegador preserva o caso; outros navegadores ficam isolados. Sair apaga esse workspace; sessões expiradas são limpas no próximo acesso e o servidor reiniciado apaga todo o estado em memória.
 
 ## Preparação para submissão
 

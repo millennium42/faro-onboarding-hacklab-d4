@@ -84,7 +84,7 @@ function shell(content, focusTarget) {
           '<span class="brand-caption">cadastro internacional com clareza</span>' +
         '</a>' + action +
       '</header>' +
-      '<main id="main" tabindex="-1">' + content + '</main>' +
+      '<main id="main" tabindex="-1">' + content + '<div id="sessionEndStatus" class="notice error top-gap" role="status" aria-live="polite" hidden></div></main>' +
       '<footer class="site-footer">' +
         '<p>Use apenas dados fictícios. Cadastros enviados ficam visíveis a quem abrir o painel de analista desta demonstração.</p>' +
         '<p>Dados fictícios · somente o CEP vai ao ViaCEP · sem abertura de conta</p>' +
@@ -235,10 +235,6 @@ async function lookupAddressByCep(value, isAddressEdited, revision) {
     return;
   }
   if (status) status.textContent = "Buscando endereço no ViaCEP…";
-  const currentAddress = document.getElementById("address");
-  if (currentAddress && !(isAddressEdited && isAddressEdited())) {
-    currentAddress.value = "";
-  }
   try {
     const response = await fetch("https://viacep.com.br/ws/" + digits + "/json/");
     const result = await response.json();
@@ -709,6 +705,7 @@ function renderOutcome() {
       missing +
       '<div class="button-row">' + pendingConfirmation +
         '<button class="button secondary" id="refreshStatus" type="button">Atualizar status</button>' +
+        '<button class="button secondary" id="openAnalyst" type="button">Abrir painel do analista simulado</button>' +
         '<button class="button" id="backToStart" type="button">Ver os outros perfis fictícios</button>' +
       '</div>' +
       '<div class="notice error top-gap" id="outcomeStatus" role="status" aria-live="polite" hidden></div>' +
@@ -725,6 +722,8 @@ function renderOutcome() {
     renderWizard();
   });
   document.getElementById("refreshStatus").addEventListener("click", refreshProfile);
+  const openAnalystButton = document.getElementById("openAnalyst");
+  if (openAnalystButton) openAnalystButton.addEventListener("click", startAnalyst);
   document.getElementById("backToStart").addEventListener("click", logout);
 }
 
@@ -840,7 +839,9 @@ async function logout() {
   try {
     await api("/api/session/end", { method: "POST", body: "{}" });
   } catch (_) {
-    // The local demo can still return to the profile chooser if the session expired.
+    app.querySelectorAll("button, input, select").forEach(function (control) { control.disabled = false; });
+    showStatus("sessionEndStatus", "Não foi possível encerrar a sessão. Verifique a conexão e tente novamente.", "error");
+    return;
   }
   session = { role: "anonymous" };
   caseData = null;
@@ -1060,13 +1061,16 @@ function renderAnalyst(focusTarget, reopenCase) {
       '<button class="button secondary" type="button" data-select-case="' + item.id + '">Abrir análise</button>' +
     '</article>';
   }).join("");
+  const returnButton = session.return_profile_id
+    ? '<button class="button secondary" id="returnToApplicant" type="button">Voltar ao cadastro</button>'
+    : '<button class="button secondary" id="returnToProfiles" type="button">Escolher outro perfil</button>';
   shell(
     intro(
       "Painel do analista · dados fictícios",
       "O que foi conferido e o que ainda precisa de uma pessoa?",
       "Consulte a classificação e os campos extraídos, encontre um documento por pergunta e veja o checklist de pendências."
     ) +
-    '<div class="analyst-toolbar"><span class="badge neutral">Sessão de analista simulada</span><span>Somente este navegador · sem autenticação de produção</span></div>' +
+    '<div class="analyst-toolbar"><span class="badge neutral">Sessão de analista simulada</span><span>Somente este navegador · sem autenticação de produção</span>' + returnButton + '</div>' +
     '<div class="metric-grid">' +
       '<div class="metric"><strong>' + cases.length + '</strong><span>casos fictícios</span></div>' +
       '<div class="metric"><strong>' + needsHelp + '</strong><span>com documento faltando ou vencido</span></div>' +
@@ -1100,6 +1104,12 @@ function renderAnalyst(focusTarget, reopenCase) {
     });
     if (trigger) trigger.focus();
   });
+  const returnToApplicantButton = document.getElementById("returnToApplicant");
+  if (returnToApplicantButton) returnToApplicantButton.addEventListener("click", function () {
+    startProfile(session.return_profile_id);
+  });
+  const returnToProfilesButton = document.getElementById("returnToProfiles");
+  if (returnToProfilesButton) returnToProfilesButton.addEventListener("click", renderStart);
   document.querySelectorAll("[data-select-case]").forEach(function (button) {
     button.addEventListener("click", function () {
       openAnalystCase(button.dataset.selectCase);

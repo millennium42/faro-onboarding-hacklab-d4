@@ -21,6 +21,7 @@ function loadApp(fetch) {
   const status = { hidden: true, textContent: "" };
   const statuses = {
     startStatus: status,
+    sessionEndStatus: { hidden: true, textContent: "", className: "notice error top-gap" },
     outcomeStatus: { hidden: true, textContent: "" },
     analystReviewStatus: { hidden: true, textContent: "" },
     analystSearchStatus: { hidden: true, textContent: "", className: "notice error top-gap" },
@@ -30,6 +31,9 @@ function loadApp(fetch) {
   const focus = { element: "" };
   const pageTitle = { focus: () => { focus.element = "pageTitle"; } };
   const openAnalystButton = { addEventListener: () => {} };
+  const cepLookupStatus = { textContent: "" };
+  const cepInput = { value: "12345-678" };
+  const addressInput = { value: "Rua das Amostras, 100" };
   const analystDecisionReason = { value: "Comprovante fictício conferido." };
   const attributeProofButton = { disabled: false, textContent: "Mostrar somente residência fiscal" };
   const vaultQuery = { value: "CPF", focus: () => { focus.element = "vaultQuery"; } };
@@ -43,16 +47,17 @@ function loadApp(fetch) {
   };
   const context = vm.createContext({
     document: {
-      getElementById: (id) => id === "app" ? app : id === "pageTitle" ? pageTitle : id === "vaultSearch" ? vaultSearch : id === "vaultQuery" ? vaultQuery : id === "analystDecisionReason" ? analystDecisionReason : id === "attributeProofButton" ? (app.html && app.html.includes('id="attributeProofButton"') ? attributeProofButton : null) : id === "openAnalyst" ? openAnalystButton : statuses[id] || null,
+      getElementById: (id) => id === "app" ? app : id === "pageTitle" ? pageTitle : id === "vaultSearch" ? vaultSearch : id === "vaultQuery" ? vaultQuery : id === "analystDecisionReason" ? analystDecisionReason : id === "attributeProofButton" ? (app.html && app.html.includes('id="attributeProofButton"') ? attributeProofButton : null) : id === "openAnalyst" ? openAnalystButton : id === "cepLookupStatus" ? cepLookupStatus : id === "cep" ? cepInput : id === "address" ? addressInput : statuses[id] || null,
       querySelectorAll: (selector) => selector === "[data-profile], #openAnalyst" ? controls : [],
     },
     window: { requestAnimationFrame: (callback) => callback() },
     fetch,
+    clearTimeout: () => {},
     sessionStorage: { removeItem: () => {}, setItem: () => {} },
   });
   vm.runInContext(appSource, context);
   vm.runInContext("renderWizard = function () {}; renderOutcome = function () {};", context);
-  return { context, controls, status, statuses, alerts, app, focus, vaultSearch, analystDecisionReason, attributeProofButton };
+  return { context, controls, status, statuses, alerts, app, focus, vaultSearch, analystDecisionReason, attributeProofButton, cepInput, addressInput, cepLookupStatus };
 }
 
 function loadWizardApp(fetch) {
@@ -113,6 +118,33 @@ test("explains analyst access is a demo without authentication", () => {
   vm.runInContext("renderStart()", context);
   assert.match(app.html, /sessão de analista é simulada, sem autenticação/i);
   assert.match(app.html, /use somente dados fictícios/i);
+});
+
+test("keeps the existing address when a CEP is not found", async () => {
+  const { context, cepInput, addressInput, cepLookupStatus } = loadApp(async (url) => {
+    assert.equal(url, "https://viacep.com.br/ws/12345678/json/");
+    return response({ erro: true });
+  });
+
+  await vm.runInContext(
+    "lookupAddressByCep('12345-678', function () { return false; }, sessionRevision)",
+    context,
+  );
+
+  assert.equal(cepInput.value, "12345-678");
+  assert.equal(addressInput.value, "Rua das Amostras, 100");
+  assert.match(cepLookupStatus.textContent, /CEP não encontrado/);
+});
+
+test("keeps the session active and gives a retry message when logout fails", async () => {
+  const { context, controls, statuses } = loadApp(async () => { throw new Error("network unavailable"); });
+
+  await vm.runInContext("session = { role: 'investor' }; logout()", context);
+
+  assert.equal(vm.runInContext("session.role", context), "investor");
+  assert.equal(statuses.sessionEndStatus.hidden, false);
+  assert.match(statuses.sessionEndStatus.textContent, /tente novamente/i);
+  assert.ok(controls.every((control) => control.disabled === false));
 });
 
 test("prevents profile and analyst session starts from racing", async () => {
