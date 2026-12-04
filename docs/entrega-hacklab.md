@@ -1,6 +1,6 @@
 # Faro — pacote de submissão Hacklab Glina 2026
 
-Rascunho de conteúdo e checklist para a página “Meu projeto”. Os links públicos e o selo de envio ainda precisam ser preenchidos e conferidos na Plataforma.
+Rascunho de conteúdo e checklist para a página “Meu projeto”. Os links da demo e do repositório já estão públicos e foram conferidos; pitch/slides, formulário e selo de envio ainda dependem da equipe na Plataforma.
 
 ## Campos da página do projeto
 
@@ -10,9 +10,9 @@ Rascunho de conteúdo e checklist para a página “Meu projeto”. Os links pú
 
 **Resumo:** Faro transforma o cadastro para investimento internacional em cinco etapas curtas, com motivo junto a cada informação, validação dos campos e conferência pela própria pessoa da leitura simulada dos documentos. Ela vê o que foi verificado automaticamente, o que falta e quando uma pessoa analista precisa decidir. Três perfis fictícios demonstram a jornada regular, um comprovante ilegível com reenvio e um alerta de possível homonímia em fontes sintéticas, com aprovação ou recusa humana justificada e auditada. No painel, uma demonstração opcional responde apenas ao atributo de residência fiscal e mostra quais campos não foram incluídos naquela resposta, sem alegar assinatura criptográfica. A demonstração não usa dados reais, arquivos enviados, leitura automática de produção, serviços externos ou decisão financeira.
 
-**Demo pública:** `PREENCHER — URL HTTPS que abre sem cadastro, login, download ou instalação`
+**Demo pública:** https://faro-onboarding-hacklab-d4.onrender.com/
 
-**Repositório público:** `PREENCHER — URL HTTPS, acesso de leitura sem convite`
+**Repositório público:** https://github.com/millennium42/faro-onboarding-hacklab-d4
 
 **Vídeo pitch de até 3 min ou slides:** `PREENCHER — URL pública ou não listada; nunca privada`
 
@@ -85,7 +85,7 @@ Para o exercício separado de TESTE-002, use os mesmos IDs e anote: entendeu o m
 | Critério | O que mostrar | Evidência e limite atual |
 | --- | --- | --- |
 | Impacto | Menos abandono com pedidos compreensíveis e recuperação sem perder dados | Hipótese alinhada ao problema do desafio; ainda não há estudo de tempo ou abandono com participantes. |
-| Criatividade | Motivo contextual, leitura confirmada, parecer rastreável, decisão humana explícita e resposta com divulgação seletiva simulada | Além do benchmark documental de páginas oficiais, o painel liga evidências a registros sintéticos locais, expõe limites e exige motivo para aprovar ou recusar. A resposta de atributo retorna apenas o país fiscal solicitado; a rota recusa CPF e outros atributos e a interface informa que não há assinatura criptográfica. A busca e o parecer são determinísticos; não há consulta real nem modelo/agente em produção. Isso demonstra uma abordagem explicável e uma aplicação limitada de minimização de dados, mas não prova novidade de mercado nem superioridade. Fontes e limites em `docs/auditoria-funcional-2026-12-03.md`. |
+| Criatividade | Motivo contextual, leitura confirmada, parecer rastreável, decisão humana explícita e resposta com divulgação seletiva simulada | Além do benchmark documental de páginas oficiais listado no README, o painel liga evidências a registros sintéticos, expõe limites e exige motivo para aprovar ou recusar. A resposta de atributo retorna apenas o país fiscal solicitado; a rota recusa CPF e outros atributos e a interface informa que não há assinatura criptográfica. Busca e parecer são determinísticos; não há consulta real nem modelo/agente em produção. Isso demonstra uma abordagem explicável e uma aplicação limitada de minimização de dados, mas não prova novidade de mercado nem superioridade. |
 | Validação | Caminho regular, validações, isolamento de sessão, reenvio, divergências, revisão humana e falha de resposta | A suíte atual passou com 24/24 testes Python e 24/24 JavaScript; `node --check app.js` passou. No Chrome, `529` mostrou orientação e limpou resultados antigos; `Rua das Amostras, 100` retornou só o comprovante; `TESTE-00` recebeu instrução para informar o ID completo e `TESTE-001` retornou cinco documentos apenas daquele perfil; `CEP 12345-678` retornou só o comprovante e o CPF completo, só a identidade. A busca anuncia a quantidade ou ausência de documentos, mantém o foco no campo e associa a dica ao campo. O cadastro fictício TESTE-001 chegou à revisão humana em 00:13, e uma recusa simulada apareceu ao investidor e na trilha de auditoria; nenhum tempo medido é de participantes. Inspecionei o painel em 320 e 375 px, com `documentWidth == clientWidth`. Em 04/12, um proxy local descartou a primeira resposta depois do HTTP 200 do servidor; no navegador, a mensagem de erro preservou o consentimento e repetir o envio chegou à revisão humana pendente. Em nova rodada, uma resposta atrasada por cinco segundos após HTTP 200 manteve o botão bloqueado, exibiu mensagem de espera e depois concluiu com revisão humana pendente. Regressões cobrem a resposta de atributo atrasada após troca de caso e a resposta de envio após encerramento da sessão. O script reprodutível está em `tests/manual_network_fault_proxy.py`, com instruções no README. Faltam teste com iniciantes e leitor de tela. OCR e fontes seguem simulados. |
 | Relevância | Jornada completa em cinco etapas e três perfis: um regular e dois de exceção | Demo com acesso pronto; precisa ser publicada e conferida sem login antes do envio. |
 | Apresentação | Contar problema → solução → exceção → decisão humana | Roteiro acima; gravar ou criar slides e testar o link público antes do prazo. |
@@ -111,8 +111,8 @@ Para o exercício separado de TESTE-002, use os mesmos IDs e anote: entendeu o m
 **Divulgação seletiva simulada, 04/12/2026:** o painel oferece a pergunta opcional “Mostrar somente residência fiscal”. Para TESTE-001, o POST autenticado pelo papel analista retorna apenas o país declarado (“Brasil”), os nomes dos atributos não incluídos naquela resposta e uma declaração explícita de que não há assinatura criptográfica nem emissor verificado. A rota rejeita papéis de investidor e atributos fora da lista permitida; os testes verificam que CPF não é aceito. No Chrome, a resposta apareceu em região `aria-live="polite"`; no viewport de 1280 px, `scrollWidth` do documento foi igual a `clientWidth` (1265 px) e a seção coube no painel. A ficha completa continua separada e disponível ao analista, então esta é uma demonstração de formato e minimização da resposta, não uma barreira de acesso, credencial verificável ou proteção de produção.
 
 - [ ] O desafio D-4 está selecionado na composição definitiva da Equipe e a equipe tem de 1 a 4 participantes.
-- [ ] Link para repositório público incluído e testado sem login.
-- [ ] Link da demo HTTPS incluído; abre no navegador, começa pelo seletor de perfis fictícios e não pede conta, dados pessoais, download ou instalação.
+- [x] Link para repositório público incluído e testado sem login.
+- [x] Link da demo HTTPS incluído; abre no navegador, começa pelo seletor de perfis fictícios e não pede conta, dados pessoais, download ou instalação.
 - [ ] Link público ou não listado do vídeo pitch de até 3 minutos, ou link dos slides; testar em janela anônima.
 - [ ] Nome, resumo, demo, pitch/slides, repositório, detalhes técnicos e declaração de uso de IA preenchidos na Plataforma.
 - [ ] Links permanecem públicos e funcionais até a divulgação do resultado.

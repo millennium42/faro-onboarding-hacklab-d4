@@ -497,7 +497,7 @@ test("selective attribute request sends only the allowlisted attribute and repor
     label: "Residência fiscal",
     value: "Brasil",
     withheld: ["Nome", "CPF", "Endereço", "Nascimento", "Origem dos recursos"],
-    assurance: "Demonstração local; sem assinatura criptográfica ou emissor verificado.",
+    assurance: "Demonstração simulada; sem assinatura criptográfica ou emissor verificado.",
   };
   let request;
   const { context, statuses, app, attributeProofButton } = loadApp((url, options) => {
@@ -543,7 +543,7 @@ test("does not display a delayed attribute response under a different selected c
     label: "Residência fiscal",
     value: "Brasil",
     withheld: ["Nome", "CPF"],
-    assurance: "Demonstração local.",
+    assurance: "Demonstração simulada.",
   }));
   await pending;
 

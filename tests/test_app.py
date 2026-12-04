@@ -191,7 +191,7 @@ class OnboardingApiTests(unittest.TestCase):
                 "label": "Residência fiscal",
                 "value": "Brasil",
                 "withheld": ["Nome", "CPF", "Endereço", "Nascimento", "Origem dos recursos"],
-                "assurance": "Demonstração local; sem assinatura criptográfica ou emissor verificado.",
+                "assurance": "Demonstração simulada; sem assinatura criptográfica ou emissor verificado.",
             },
         )
         status, rejected, _ = self.request(

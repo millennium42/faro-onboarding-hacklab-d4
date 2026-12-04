@@ -73,7 +73,7 @@ function shell(content, focusTarget) {
     clockHandle = null;
   }
   const action = session.role === "anonymous"
-    ? '<span class="demo-tag">Demonstração local</span>'
+    ? '<span class="demo-tag">Demonstração fictícia</span>'
     : '<button class="button tertiary" id="logout" type="button">Sair do perfil</button>';
   app.innerHTML =
     '<div class="shell">' +
@@ -86,7 +86,7 @@ function shell(content, focusTarget) {
       '<main id="main" tabindex="-1">' + content + '</main>' +
       '<footer class="site-footer">' +
         '<p>Use apenas dados fictícios. Cadastros enviados ficam visíveis a quem abrir o painel de analista desta demonstração.</p>' +
-        '<p>Protótipo local · sem integração externa · sem abertura de conta</p>' +
+        '<p>Dados fictícios · sem integração externa · sem abertura de conta</p>' +
       '</footer>' +
     '</div>';
   if (resendingDocumentId) {
@@ -303,7 +303,7 @@ function stepBody() {
   }
   if (step === 2) {
     return '<h2>Confirme sua identidade</h2>' +
-      '<p>Use somente os valores fictícios deste teste. Os campos ficam na memória local desta demonstração.</p>' +
+      '<p>Use somente os valores fictícios deste teste. Os campos ficam temporariamente na memória do servidor desta demonstração.</p>' +
       '<div class="form-fields">' +
         textField("full_name", "Nome completo", profile.full_name, "O nome precisa coincidir com o documento de identidade.", 'type="text" autocomplete="off" required maxlength="100" minlength="3"') +
         textField("email", "E-mail de demonstração", profile.email, "Usamos o e-mail para informar o andamento do pedido; nenhum e-mail será enviado.", 'type="email" autocomplete="off" required maxlength="120"') +
@@ -846,7 +846,7 @@ function renderSyntheticOpinion(opinion) {
     return '<li><a href="#source-' + escapeHtml(item.source_id) + '">' + escapeHtml(item.source_title) + '</a><p>' + escapeHtml(item.finding) + '</p></li>';
   }).join("");
   const sources = (opinion.sources || []).map(function (source) {
-    return '<article class="source-card" id="source-' + escapeHtml(source.id) + '"><h4>' + escapeHtml(source.title) + '</h4><p>' + escapeHtml(source.id) + ' · fonte sintética local</p><p>' + escapeHtml(source.description) + '</p></article>';
+    return '<article class="source-card" id="source-' + escapeHtml(source.id) + '"><h4>' + escapeHtml(source.title) + '</h4><p>' + escapeHtml(source.id) + ' · fonte sintética da demonstração</p><p>' + escapeHtml(source.description) + '</p></article>';
   }).join("");
   const unknowns = (opinion.unknowns || []).map(function (item) { return '<li>' + escapeHtml(item) + '</li>'; }).join("");
   return '<section class="notice' + tone + ' top-gap"><h3>Parecer orientativo · regras e fontes fictícias</h3>' +
@@ -931,7 +931,7 @@ function renderSelectiveDisclosure(item) {
     '<button class="button secondary" id="attributeProofButton" type="button">Mostrar somente residência fiscal</button>' +
     '<div class="notice top-gap" id="attributeProofStatus" role="status" aria-live="polite" hidden></div>' +
     '<p class="hint">A resposta fica limitada a esse atributo; a ficha completa permanece disponível separadamente no painel.</p>' +
-    '<p class="hint">Simulação local, sem credencial assinada, assinatura criptográfica ou emissor verificado.</p></section>';
+    '<p class="hint">Demonstração simulada, sem credencial assinada, assinatura criptográfica ou emissor verificado.</p></section>';
 }
 
 async function requestSelectiveDisclosure(profileId) {
@@ -1007,7 +1007,7 @@ function renderAnalyst(focusTarget) {
       '<aside><h2>Casos</h2><div class="case-list top-gap">' + caseCards + '</div></aside>' +
       '<div class="vault-area">' + renderSelectiveDisclosure(selected) + renderCaseDetail(selected) +
         '<section class="panel top-gap"><div class="panel-title"><div><span class="eyebrow">Busca no cofre</span><h2 class="heading-top-small">Pergunte pelos documentos</h2></div>' +
-          '<span class="badge neutral">Busca local por campos</span></div>' +
+          '<span class="badge neutral">Busca por campos do cofre</span></div>' +
           '<form class="vault-search" id="vaultSearch"><label class="sr-only" for="vaultQuery">Pergunta de busca</label>' +
             '<input class="search-input" id="vaultQuery" name="q" type="search" aria-describedby="vaultQueryHint" placeholder="Ex.: qual o endereço do cliente?" value="' + escapeHtml(document.getElementById("vaultQuery") ? document.getElementById("vaultQuery").value : "") + '">' +
             '<button class="button" type="submit">Buscar</button></form>' +

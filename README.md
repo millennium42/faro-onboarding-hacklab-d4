@@ -2,6 +2,12 @@
 
 Protótipo funcional para uma pessoa iniciante preencher um cadastro internacional, entender cada pedido, conferir a leitura simulada dos documentos e saber quando a decisão depende de uma pessoa.
 
+## Demo pública
+
+[Abrir Faro no Render](https://faro-onboarding-hacklab-d4.onrender.com/). A demonstração usa apenas perfis e documentos fictícios; não envie dados reais. A sessão de analista é simulada e não tem autenticação de produção.
+
+A hospedagem usa o plano Free do Render: após 15 minutos sem tráfego, o serviço suspende; a próxima abertura pode levar cerca de um minuto. O estado fica em memória e reinicia quando o serviço volta. Veja as [limitações do plano Free](https://render.com/docs/free).
+
 ## Rodar localmente
 
 Requer Python 3.10 ou mais recente. Não há dependências externas.
@@ -14,7 +20,7 @@ Para um estudo com participantes, ative o modo de teste antes de iniciar: no Pow
 
 O padrão é local. Em um host HTTPS, configure `HOST=0.0.0.0`, `PORT` conforme o host e `COOKIE_SECURE=1`; nunca use esse endereço de escuta em uma rede pública sem HTTPS.
 
-Para executar as verificações automatizadas, rode `python -B -m unittest discover -s tests -v` e `node --test tests/test_app_js.cjs`.
+Para executar as verificações automatizadas, rode `python -B -m unittest discover -s tests -v` e `node --test tests/test_app_js.cjs`. Na última execução local após a publicação: 24/24 testes Python, 24/24 JavaScript e `node --check app.js` passaram.
 
 ### E2E manual: resposta de envio perdida
 
@@ -52,6 +58,8 @@ O fluxo tem cinco etapas, progresso visível, estimativa inicial total de até c
 
 O edital exige repositório público, demo pública testável sem cadastro, vídeo pitch de até 3 minutos ou slides por link público, campos da página do projeto completos e selo “Projeto enviado”. O código precisa ser declarado original e os componentes de terceiros devem ter licença permissiva. O protótipo usa somente a biblioteca padrão do Python e HTML/CSS/JavaScript sem dependências externas. Veja `docs/entrega-hacklab.md` para um rascunho da página do projeto, roteiro de pitch e checklist dos cinco critérios da banca.
 
+**Uso de IA:** OpenAI Codex auxiliou na revisão e alteração de código, nos testes automatizados e na documentação. Nenhum agente ou serviço de IA é chamado durante a execução; o parecer usa regras determinísticas e fontes fictícias locais.
+
 ## API local
 
 | Rota | Uso |
@@ -80,3 +88,9 @@ O edital exige repositório público, demo pública testável sem cadastro, víd
 - Enunciado oficial — Onboarding em 5 minutos: https://www.hacklabglina.com/#onboarding-em-5-minutos
 - Vídeo oficial do desafio 04: https://www.hacklabglina.com/assets/video/desafios/desafio-04-br.mp4
 - Guia de recursos fornecido para o desafio: 04-guia (1).md (mantido fora do repositório).
+- Jornada de abertura de conta da Avenue: https://avenue.us/duvidas/qual-o-passo-a-passo-para-abertura-de-conta/
+- Conta internacional da Schwab: https://international.schwab.com/content/how-to-open-international-account
+- Verificação de endereço da Wise: https://wise.com/help/articles/2949804/how-does-wise-verify-my-address?origin=search-address
+- Verificação de origem dos recursos da Revolut: https://help.revolut.com/help/profile-and-plan/profile-plan/verifying-identity/documents-for-the-source-of-funds-verification/
+
+O comparativo dessas páginas é documental: não cobre toda a interface autenticada e não prova que recursos não descritos estejam ausentes em outros produtos.

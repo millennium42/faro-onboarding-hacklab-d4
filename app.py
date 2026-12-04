@@ -755,7 +755,7 @@ class Handler(BaseHTTPRequestHandler):
                         "label": "Residência fiscal",
                         "value": value,
                         "withheld": ["Nome", "CPF", "Endereço", "Nascimento", "Origem dos recursos"],
-                        "assurance": "Demonstração local; sem assinatura criptográfica ou emissor verificado.",
+                        "assurance": "Demonstração simulada; sem assinatura criptográfica ou emissor verificado.",
                     },
                 )
             elif path == "/api/documents/resend":
@@ -1090,7 +1090,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     server = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"Demonstração local disponível em http://127.0.0.1:{PORT}")
+    print(f"Servidor Faro ouvindo em {HOST}:{PORT}")
     print("Use apenas perfis fictícios. Pressione Ctrl+C para encerrar.")
     try:
         server.serve_forever()
