@@ -73,6 +73,22 @@ function loadWizardApp(fetch) {
     confirmOcr: { checked: true },
     termsReviewed: { checked: true },
   };
+  const focus = { element: "" };
+  const documentDetailButton = {
+    dataset: { documentDetail: "identity" },
+    listeners: {},
+    addEventListener(type, listener) { this.listeners[type] = listener; },
+    focus() { focus.element = "documentDetailButton"; },
+  };
+  const closeDocumentDialog = { listeners: {}, addEventListener(type, listener) { this.listeners[type] = listener; } };
+  const documentDetailContent = { innerHTML: "" };
+  const documentDialog = {
+    open: false,
+    listeners: {},
+    addEventListener(type, listener) { this.listeners[type] = listener; },
+    showModal() { this.open = true; },
+    close() { this.open = false; this.listeners.close(); },
+  };
   const submitButton = { disabled: false };
   const timers = [];
   let currentForm;
@@ -95,9 +111,9 @@ function loadWizardApp(fetch) {
   }
   const context = vm.createContext({
     document: {
-      getElementById: (id) => id === "app" ? app : id === "stepForm" ? currentForm : elements[id] || null,
+      getElementById: (id) => id === "app" ? app : id === "stepForm" ? currentForm : id === "documentDetailDialog" ? documentDialog : id === "documentDetailContent" ? documentDetailContent : id === "closeDocumentDialog" ? closeDocumentDialog : elements[id] || null,
       querySelector: () => null,
-      querySelectorAll: () => [],
+      querySelectorAll: (selector) => selector === "[data-document-detail]" ? [documentDetailButton] : [],
     },
     window: { requestAnimationFrame: (callback) => callback() },
     fetch,
@@ -110,7 +126,7 @@ function loadWizardApp(fetch) {
   });
   vm.runInContext(appSource, context);
   vm.runInContext("caseData = { id: 'TESTE-001', persona: 'Jornada regular', state: 'draft', profile: { experience: 'Estou começando' }, documents: [] }; step = 1; startedAt = Date.now(); renderWizard();", context);
-  return { context, app, elements, get form() { return currentForm; }, submitButton, timers };
+  return { context, app, elements, focus, documentDetailButton, closeDocumentDialog, documentDetailContent, documentDialog, get form() { return currentForm; }, submitButton, timers };
 }
 
 test("explains analyst access is a demo without authentication", () => {
@@ -134,6 +150,21 @@ test("keeps the existing address when a CEP is not found", async () => {
   assert.equal(cepInput.value, "12345-678");
   assert.equal(addressInput.value, "Rua das Amostras, 100");
   assert.match(cepLookupStatus.textContent, /CEP não encontrado/);
+});
+
+test("opens extracted document fields in a modal and restores focus", () => {
+  const { context, app, focus, documentDetailButton, closeDocumentDialog, documentDetailContent, documentDialog } = loadWizardApp(() => Promise.resolve(response({})));
+  vm.runInContext("caseData = { id: 'TESTE-001', persona: 'Jornada regular', state: 'draft', profile: { experience: 'Estou começando' }, documents: [{ id: 'identity', label: 'Identidade fictícia', purpose: 'Confirma os dados de identidade.', status: 'Legível', expired: false, classification: 'identidade', file_name: 'identidade.png', extraction_confirmed: false, extracted: { Nome: 'Ana Exemplo', CPF: '123.456.789-09' } }] }; step = 4; renderWizard()", context);
+
+  assert.match(app.html, /id="documentDetailDialog"/);
+  assert.match(app.html, /data-document-detail="identity"/);
+  assert.doesNotMatch(app.html, /Ana Exemplo|123\.456\.789-09/);
+  documentDetailButton.listeners.click();
+  assert.equal(documentDialog.open, true);
+  assert.match(documentDetailContent.innerHTML, /Ana Exemplo/);
+  closeDocumentDialog.listeners.click();
+  assert.equal(documentDialog.open, false);
+  assert.equal(focus.element, "documentDetailButton");
 });
 
 test("keeps the session active and gives a retry message when logout fails", async () => {
@@ -320,6 +351,68 @@ test("uses a contextual message when opening the demo fails without a server res
   const { context, status } = loadApp(() => Promise.reject(new Error("Network unavailable")));
   await vm.runInContext("startProfile('TESTE-001')", context);
   assert.equal(status.textContent, "Não foi possível abrir a demonstração. Tente novamente.");
+});
+
+test("shows a retry message when starting from a screen without the chooser status", async () => {
+  const { context, statuses } = loadApp(() => Promise.reject(new Error("Network unavailable")));
+  delete statuses.startStatus;
+
+  await vm.runInContext("startAnalyst()", context);
+
+  assert.equal(statuses.sessionEndStatus.hidden, false);
+  assert.equal(statuses.sessionEndStatus.textContent, "Não foi possível abrir a demonstração. Tente novamente.");
+});
+
+test("recovers a lost resend response from the saved profile", async () => {
+  const calls = [];
+  const updatedCase = { id: "TESTE-002", state: "draft", profile: {}, documents: [] };
+  const { context } = loadApp((url, options = {}) => {
+    calls.push({ url, method: options.method || "GET" });
+    if (url === "/api/documents/resend") return Promise.reject(new Error("Network unavailable"));
+    if (url === "/api/profile") return Promise.resolve(response(updatedCase));
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  context.uiEvents = [];
+  vm.runInContext("session = { role: 'investor' }; caseData = { id: 'TESTE-002', state: 'pending_docs', profile: {}, documents: [] }; renderOutcome = function () { uiEvents.push('outcome'); }; renderWizard = function () { uiEvents.push(JSON.stringify({ screen, step, resendSuccessId, resendError })); }", context);
+
+  await vm.runInContext("resendDocument('residencia')", context);
+
+  assert.deepEqual(calls, [
+    { url: "/api/documents/resend", method: "POST" },
+    { url: "/api/profile", method: "GET" },
+  ]);
+  assert.equal(vm.runInContext("caseData.state", context), "draft");
+  const recovery = JSON.parse(context.uiEvents.at(-1));
+  assert.equal(recovery.screen, "wizard");
+  assert.equal(recovery.step, 4);
+  assert.equal(recovery.resendSuccessId, "residencia");
+  assert.equal(recovery.resendError, null);
+});
+
+test("retries profile reconciliation after the resend status read also fails", async () => {
+  let profileReads = 0;
+  const updatedCase = { id: "TESTE-002", state: "draft", profile: {}, documents: [] };
+  const { context, statuses } = loadApp((url, options = {}) => {
+    if (url === "/api/documents/resend") return Promise.reject(new Error("Network unavailable"));
+    if (url === "/api/profile" && profileReads++ === 0) return Promise.reject(new Error("Network unavailable"));
+    if (url === "/api/profile") return Promise.resolve(response(updatedCase));
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  context.uiEvents = [];
+  vm.runInContext("session = { role: 'investor' }; caseData = { id: 'TESTE-002', state: 'pending_docs', profile: {}, documents: [] }; renderOutcome = function () { uiEvents.push('outcome'); }; renderWizard = function () { uiEvents.push(JSON.stringify({ screen, step, resendSuccessId, resendError })); }", context);
+
+  await vm.runInContext("resendDocument('residencia')", context);
+  assert.equal(vm.runInContext("caseData.state", context), "pending_docs");
+  assert.equal(statuses.outcomeStatus.hidden, false);
+
+  await vm.runInContext("refreshProfile()", context);
+
+  assert.equal(vm.runInContext("caseData.state", context), "draft");
+  const recovery = JSON.parse(context.uiEvents.at(-1));
+  assert.equal(recovery.screen, "wizard");
+  assert.equal(recovery.step, 4);
+  assert.equal(recovery.resendSuccessId, "residencia");
+  assert.equal(recovery.resendError, null);
 });
 
 test("shows a retry message when document confirmation loses its network", async () => {

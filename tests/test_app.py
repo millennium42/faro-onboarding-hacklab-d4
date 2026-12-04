@@ -104,6 +104,9 @@ class OnboardingApiTests(unittest.TestCase):
     def test_validators_and_invalid_fields_do_not_replace_saved_data(self):
         self.assertTrue(app.valid_cpf("529.982.247-25"))
         self.assertFalse(app.valid_cpf("111.111.111-11"))
+        unicode_cpf = "٥٢٩.٩٨٢.٢٤٧-٢٥"
+        unicode_cep = "١٢٣٤٥-٦٧٨"
+        self.assertFalse(app.valid_cpf(unicode_cpf))
         self.assertTrue(app.valid_birth_date("1990-04-12"))
         self.assertFalse(app.valid_birth_date("2020-02-31"))
         profile_cpfs = [case["profile"]["cpf"] for case in app.fresh_cases().values()]
@@ -121,6 +124,40 @@ class OnboardingApiTests(unittest.TestCase):
         self.assertIn("cpf", body["fields"])
         _, case, _ = self.request(self.opener, "/api/profile")
         self.assertEqual(case["profile"]["cpf"], "529.982.247-25")
+
+        status, body, _ = self.request(
+            self.opener,
+            "/api/profile",
+            "PUT",
+            {"cpf": unicode_cpf},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("cpf", body["fields"])
+
+        status, body, _ = self.request(
+            self.opener,
+            "/api/profile",
+            "PUT",
+            {"cep": unicode_cep},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("cep", body["fields"])
+        _, case, _ = self.request(self.opener, "/api/profile")
+        self.assertEqual(case["profile"]["cep"], "12345-678")
+
+        investor_session = next(
+            item for item in app.SESSIONS.values()
+            if item.get("profile_id") == "TESTE-001"
+        )
+        investor_session["case"]["profile"]["cep"] = unicode_cep
+        status, body, _ = self.request(
+            self.opener,
+            "/api/verification/run",
+            "POST",
+            {"terms_reviewed": True},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("cep", body["fields"])
 
     def test_usability_mode_starts_regular_profile_with_blank_fields(self):
         with patch.object(app, "FARO_USABILITY_TEST_MODE", True):

@@ -383,9 +383,9 @@ def plain_text(value: str) -> str:
 
 
 def valid_cpf(value: str) -> bool:
-    if not re.fullmatch(r"(?:\d{11}|\d{3}\.\d{3}\.\d{3}-\d{2})", value.strip()):
+    if not re.fullmatch(r"(?:[0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2})", value.strip()):
         return False
-    digits = re.sub(r"\D", "", value)
+    digits = re.sub(r"[^0-9]", "", value)
     if len(digits) != 11 or len(set(digits)) == 1:
         return False
     numbers = [int(char) for char in digits]
@@ -1075,7 +1075,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif value and key == "birth_date" and not valid_birth_date(value):
                     fields[key] = "Informe uma data válida para uma pessoa com 18 anos ou mais."
                 elif value and key == "cep" and (
-                    not re.fullmatch(r"\d{5}-?\d{3}", value) or len(set(re.sub(r"\D", "", value))) == 1
+                    not re.fullmatch(r"[0-9]{5}-?[0-9]{3}", value) or len(set(re.sub(r"[^0-9]", "", value))) == 1
                 ):
                     fields[key] = "Informe um CEP no formato 00000-000."
                 elif key == "address" and value and len(value) < 5:
@@ -1119,8 +1119,8 @@ class Handler(BaseHTTPRequestHandler):
         if profile.get("tax_country") and profile["tax_country"] not in COUNTRIES:
             errors["tax_country"] = "Selecione uma das opções."
         if profile.get("cep") and (
-            not re.fullmatch(r"\d{5}-?\d{3}", profile["cep"])
-            or len(set(re.sub(r"\D", "", profile["cep"]))) == 1
+            not re.fullmatch(r"[0-9]{5}-?[0-9]{3}", profile["cep"])
+            or len(set(re.sub(r"[^0-9]", "", profile["cep"]))) == 1
         ):
             errors["cep"] = "Informe um CEP no formato 00000-000."
         if profile.get("address") and len(profile["address"]) < 5:

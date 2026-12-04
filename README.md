@@ -20,17 +20,19 @@ Para um estudo com participantes, ative o modo de teste antes de iniciar: no Pow
 
 O padrão é local. Em um host HTTPS, configure `HOST=0.0.0.0` e `PORT` conforme o host; se o proxy informar `X-Forwarded-Proto: https`, o cookie de sessão recebe `Secure` automaticamente. Em outro host, configure `COOKIE_SECURE=1`; nunca use esse endereço de escuta em uma rede pública sem HTTPS.
 
-Para executar as verificações automatizadas, rode `python -B -m unittest discover -s tests -v` e `node --test tests/test_app_js.cjs`. Na revisão local de 04/12/2026, passaram 27/27 testes Python, 26/26 JavaScript, `python -B -m py_compile app.py`, `node --check app.js` e `git diff --check`.
+Para executar as verificações automatizadas, rode `python -B -m unittest discover -s tests -v` e `node --test tests/test_app_js.cjs`. Na revisão local de 04/12/2026, passaram 27/27 testes Python, 30/30 JavaScript, `python -B -m py_compile app.py`, `node --check app.js` e `git diff --check`.
 
 ### E2E manual: resposta de envio perdida
 
 Em dois terminais locais, inicie `python app.py` e `python tests/manual_network_fault_proxy.py`. No navegador, abra `http://127.0.0.1:8766`, escolha TESTE-001, avance pelas cinco etapas e envie. O proxy descarta uma vez a resposta de `/api/verification/run` somente depois de receber HTTP 200 do servidor; a tela deve oferecer nova tentativa sem apagar o consentimento. Clique em enviar de novo e confirme “Seu cadastro está em análise” com decisão humana pendente. Encerre ambos os processos com Ctrl+C. O proxy escuta apenas em `127.0.0.1`; este exercício cobre a perda da primeira resposta após o commit. O atraso é coberto separadamente abaixo, sem teste com participantes.
 
+Para reproduzir uma resposta perdida no reenvio, mantenha o app em `8765` e inicie o proxy com `python tests/manual_network_fault_proxy.py --path /api/documents/resend`. No cadastro TESTE-002, reenvie o comprovante ilegível fictício. Mesmo descartando a resposta após o servidor aceitar o POST, a interface consulta o perfil salvo, volta à etapa de documentos e mostra a versão atualizada para conferência.
+
 Para testar resposta lenta em vez de perda, mantenha o app em `8765` e inicie o proxy com `python tests/manual_network_fault_proxy.py --delay-ms 5000`. A primeira resposta de verificação demora cinco segundos após o servidor retornar HTTP 200; durante a espera, a interface deve anunciar “Enviando para verificação…” e manter o botão desabilitado. Depois, confirme o estado de análise com decisão humana pendente. O modo de atraso não descarta a resposta.
 
 ## Demonstrações
 
-No painel do analista, a página inicial mostra os casos e indicadores; “Abrir análise” reúne dados, documentos, evidências e decisão em um modal que fecha pelo botão ou por Esc. A busca do cofre carrega resultados somente após uma pergunta.
+No cadastro, a etapa de documentos mostra um resumo por arquivo; “Conferir leitura” abre os campos extraídos, validade e histórico em um modal que fecha pelo botão ou por Esc. No painel do analista, a página inicial mostra os casos e indicadores; “Abrir análise” reúne dados, documentos, evidências e decisão em um modal. A busca do cofre carrega resultados somente após uma pergunta.
 
 - **TESTE-001 — Primeiro investimento:** dados e documentos fictícios compatíveis. Depois das conferências automáticas, o caso segue para revisão humana.
 - **TESTE-002 — Já investe no exterior:** comprovante de residência cortado. A mensagem explica o problema, preserva os outros campos e permite simular o envio de uma nova versão, mantendo o histórico.

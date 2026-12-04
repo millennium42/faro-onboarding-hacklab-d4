@@ -282,7 +282,7 @@ function progressMarkup() {
   '</div>';
 }
 
-function renderDocument(doc, userView) {
+function renderDocument(doc, userView, compact) {
   const state = statusInfo(doc.status, doc.expired);
   const extracted = Object.entries(doc.extracted || {}).filter(function (entry) { return entry[1]; });
   const values = extracted.length
@@ -318,6 +318,13 @@ function renderDocument(doc, userView) {
           (item.reason ? ' · ' + escapeHtml(item.reason) : "") + '</li>';
       }).join("") + '</ul></details>'
     : "";
+  if (compact) {
+    return '<article class="doc-card doc-card-compact">' +
+      '<div class="doc-head"><div><h3>' + escapeHtml(doc.label) + '</h3><p>' + escapeHtml(doc.purpose) + '</p></div>' + badge(state.text, state.tone) + '</div>' +
+      reason + retryError + retrySuccess +
+      '<div class="doc-card-actions"><button class="button secondary" type="button" data-document-detail="' + escapeHtml(doc.id) + '">Conferir leitura</button>' + retryButton + '</div>' + retryProgress +
+    '</article>';
+  }
   return '<article class="doc-card">' +
     '<div class="doc-head"><div><h3>' + escapeHtml(doc.label) + '</h3><p>' + escapeHtml(doc.purpose) + '</p></div>' +
       badge(state.text, state.tone) +
@@ -376,8 +383,13 @@ function stepBody() {
       '<p>O sistema classificou os arquivos fictícios e extraiu estes campos. Confirme cada leitura antes do envio.</p>' +
       '<div class="notice warning"><strong>Leitura automática simulada</strong><p>Os campos são exemplos prontos para este teste. Eles não comprovam identidade nem aprovam o cadastro.</p></div>' +
       '<div class="document-list">' + caseData.documents.filter(function (doc) { return doc.id !== "termos"; }).map(function (doc) {
-        return renderDocument(doc, true);
+        return renderDocument(doc, true, true);
       }).join("") + '</div>' +
+      '<dialog class="analyst-dialog document-dialog" id="documentDetailDialog" aria-labelledby="documentDetailTitle">' +
+        '<div class="analyst-dialog-header"><div><span class="eyebrow">Leitura automática simulada</span><h2 id="documentDetailTitle">Detalhes do documento</h2></div>' +
+          '<button class="button secondary" id="closeDocumentDialog" type="button" autofocus>Fechar</button></div>' +
+        '<div class="analyst-dialog-body" id="documentDetailContent"></div>' +
+      '</dialog>' +
       '<div class="check-line"><input id="confirmOcr" type="checkbox" ' + (confirmed ? "checked" : "") + ' required aria-describedby="confirmOcr-hint confirmOcr-error">' +
         '<div><label for="confirmOcr">Conferi os campos extraídos dos documentos legíveis.</label>' +
         '<p class="hint" id="confirmOcr-hint">Documentos ilegíveis ou vencidos continuam pendentes; você poderá reenviar uma versão fictícia.</p>' +
@@ -481,6 +493,26 @@ function renderWizard() {
   document.querySelectorAll("[data-resend]").forEach(function (button) {
     button.addEventListener("click", function () { resendDocument(button.dataset.resend); });
   });
+  const documentDialog = document.getElementById("documentDetailDialog");
+  const documentDetailContent = document.getElementById("documentDetailContent");
+  const closeDocumentDialog = document.getElementById("closeDocumentDialog");
+  let documentDetailTrigger = null;
+  document.querySelectorAll("[data-document-detail]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      const doc = caseData.documents.find(function (item) { return item.id === button.dataset.documentDetail; });
+      if (!doc || !documentDialog || !documentDetailContent) return;
+      documentDetailTrigger = button;
+      documentDetailContent.innerHTML = renderDocument(doc, false);
+      documentDialog.showModal();
+    });
+  });
+  if (documentDialog && closeDocumentDialog) {
+    closeDocumentDialog.addEventListener("click", function () { documentDialog.close(); });
+    documentDialog.addEventListener("close", function () {
+      if (documentDetailTrigger) documentDetailTrigger.focus();
+      documentDetailTrigger = null;
+    });
+  }
   const form = document.getElementById("stepForm");
   const formSessionRevision = sessionRevision;
   let submissionInProgress = false;
@@ -756,6 +788,7 @@ async function resendDocument(docId) {
     resendError = { docId: docId, message: friendlyError(error) };
     if (returnToWizard) renderWizard();
     else renderOutcome();
+    await refreshProfile();
   }
 }
 
@@ -766,6 +799,15 @@ async function refreshProfile() {
     const updatedCase = await api("/api/profile");
     if (requestVersion !== documentRequestVersion) return;
     caseData = updatedCase;
+    if (updatedCase.state === "draft") {
+      step = 4;
+      screen = "wizard";
+      sessionStorage.setItem("faro-step", String(step));
+      resendSuccessId = resendError ? resendError.docId : "";
+      resendError = null;
+      renderWizard();
+      return;
+    }
     renderOutcome();
   } catch (error) {
     if (requestVersion !== documentRequestVersion) return;
@@ -777,7 +819,7 @@ async function withSessionStart(action) {
   if (sessionStartInProgress) return;
   sessionStartInProgress = true;
   const controls = document.querySelectorAll("[data-profile], #openAnalyst");
-  const status = document.getElementById("startStatus");
+  const status = document.getElementById("startStatus") || document.getElementById("sessionEndStatus");
   controls.forEach(function (button) { button.disabled = true; });
   if (status) {
     status.hidden = false;
