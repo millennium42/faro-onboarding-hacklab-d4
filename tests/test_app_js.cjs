@@ -67,6 +67,8 @@ function loadWizardApp(fetch) {
     backStep: { addEventListener: () => {} },
     elapsedTime: { textContent: "" },
     saveState: { textContent: "" },
+    address: { attributes: {}, focus() { this.focused = true; }, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } },
+    "address-error": { textContent: "" },
     pageTitle: { focus: () => {} },
     cpf: { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } },
     "cpf-error": { textContent: "" },
@@ -158,6 +160,18 @@ test("composes structured addresses and parses existing demo addresses", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext("parseAddress('Rua das Amostras, 100')", context))), {
     street: "Rua das Amostras", number: "100", complement: "", neighborhood: "", city: "", state: "",
   });
+});
+
+test("keeps overlong composed addresses from failing silently at the API", async () => {
+  const calls = [];
+  const { context, elements } = loadWizardApp((url) => { calls.push(url); return Promise.resolve(response({})); });
+  const fields = { street: "R".repeat(100), number: "1", complement: "C".repeat(80), neighborhood: "Bairro", city: "Cidade", state: "SP" };
+  const form = { fields };
+
+  assert.equal(await vm.runInContext("saveCurrentFields(form, false, sessionRevision)", Object.assign(context, { form })), false);
+  assert.match(elements["address-error"].textContent, /ultrapassa 160 caracteres/);
+  assert.equal(elements.address.attributes["aria-invalid"], "true");
+  assert.deepEqual(calls, []);
 });
 
 test("opens extracted document fields in a modal and restores focus", () => {

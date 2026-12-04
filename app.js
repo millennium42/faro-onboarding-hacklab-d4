@@ -648,11 +648,16 @@ async function saveCurrentFields(form, quiet, revision) {
   if (revision !== sessionRevision) return false;
   clearTimeout(saveHandle);
   const fields = Object.fromEntries(new FormData(form).entries());
+  const status = document.getElementById("saveState");
   if (fields.street !== undefined) {
     fields.address = composeAddress(fields);
     ["street", "number", "complement", "neighborhood", "city", "state"].forEach(function (key) { delete fields[key]; });
+    if (fields.address.length > 160) {
+      showFormErrors({ address: "O endereço completo ultrapassa 160 caracteres. Encurte os campos opcionais." });
+      if (status && !quiet) status.textContent = "Revise o endereço antes de salvar.";
+      return false;
+    }
   }
-  const status = document.getElementById("saveState");
   if (status && !quiet) status.textContent = "Salvando...";
   try {
     const save = saveQueue.catch(function () {}).then(function () {
