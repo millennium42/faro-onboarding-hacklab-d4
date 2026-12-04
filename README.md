@@ -1,0 +1,82 @@
+# Faro — desafio 04: onboarding em 5 minutos
+
+Protótipo funcional para uma pessoa iniciante preencher um cadastro internacional, entender cada pedido, conferir a leitura simulada dos documentos e saber quando a decisão depende de uma pessoa.
+
+## Rodar localmente
+
+Requer Python 3.10 ou mais recente. Não há dependências externas.
+
+    python app.py
+
+Abra http://127.0.0.1:8765. O servidor aceita conexões somente do próprio computador. Ctrl+C encerra e apaga as sessões mantidas em memória.
+
+Para um estudo com participantes, ative o modo de teste antes de iniciar: no PowerShell, `$env:FARO_USABILITY_TEST_MODE='1'; python app.py`; no macOS/Linux, `FARO_USABILITY_TEST_MODE=1 python app.py`. TESTE-001 começa com os campos em branco, mas mantém os documentos OCR fictícios para conferência. Reinicie o servidor entre participantes para limpar sessões e submissões. Sem essa variável, o fluxo permanece pré-preenchido para demonstração.
+
+O padrão é local. Em um host HTTPS, configure `HOST=0.0.0.0`, `PORT` conforme o host e `COOKIE_SECURE=1`; nunca use esse endereço de escuta em uma rede pública sem HTTPS.
+
+Para executar as verificações automatizadas, rode `python -B -m unittest discover -s tests -v` e `node --test tests/test_app_js.cjs`.
+
+### E2E manual: resposta de envio perdida
+
+Em dois terminais locais, inicie `python app.py` e `python tests/manual_network_fault_proxy.py`. No navegador, abra `http://127.0.0.1:8766`, escolha TESTE-001, avance pelas cinco etapas e envie. O proxy descarta uma vez a resposta de `/api/verification/run` somente depois de receber HTTP 200 do servidor; a tela deve oferecer nova tentativa sem apagar o consentimento. Clique em enviar de novo e confirme “Seu cadastro está em análise” com decisão humana pendente. Encerre ambos os processos com Ctrl+C. O proxy escuta apenas em `127.0.0.1`; este exercício cobre a perda da primeira resposta após o commit. O atraso é coberto separadamente abaixo, sem teste com participantes.
+
+Para testar resposta lenta em vez de perda, mantenha o app em `8765` e inicie o proxy com `python tests/manual_network_fault_proxy.py --delay-ms 5000`. A primeira resposta de verificação demora cinco segundos após o servidor retornar HTTP 200; durante a espera, a interface deve anunciar “Enviando para verificação…” e manter o botão desabilitado. Depois, confirme o estado de análise com decisão humana pendente. O modo de atraso não descarta a resposta.
+
+## Demonstrações
+
+- **TESTE-001 — Primeiro investimento:** dados e documentos fictícios compatíveis. Depois das conferências automáticas, o caso segue para revisão humana.
+- **TESTE-002 — Já investe no exterior:** comprovante de residência cortado. A mensagem explica o problema, preserva os outros campos e permite simular o envio de uma nova versão, mantendo o histórico.
+- **TESTE-003 — Renda internacional:** além do país divergente e da declaração fiscal vencida, a fonte sintética contém um registro com o mesmo nome e ano de nascimento. O painel identifica isso como possível homonímia fictícia, lista o que não foi verificado e deixa a decisão à pessoa analista. O analista pode pedir uma nova versão; o reenvio preserva o documento anterior e relê os campos.
+- **Painel do analista:** mostra classificações, extrações, validade, checagens automáticas e um parecer determinístico com fontes inventadas para a demonstração; ele também informa o que não foi possível verificar. Links internos abrem esses registros sintéticos. O analista registra aprovação ou recusa com motivo e trilha de auditoria. Experimente as buscas “qual o endereço do cliente?”, `Rua das Amostras, 100` (endereço com número), “CPF da Marina”, `52998224725` e `529 982 247 25` (CPF completo, com ou sem pontuação ou espaços), `CPF 529.982`, `529`, `Marina 529`, `12345`, `529.982`, `529 982` e `5299822472` (fragmentos parciais recusados com orientação), `TESTE-001`, `TESTE-00` (ID incompleto recusado), `CEP 12345-678` e “o que falta ou venceu?”.
+- **Divulgação seletiva:** no painel, “Mostrar somente residência fiscal” retorna o país declarado e os nomes dos demais atributos que não foram incluídos nessa resposta. É uma demonstração local, não uma credencial assinada nem uma prova criptográfica; a ficha completa continua disponível separadamente ao analista.
+
+Todos os valores são inventados e destinados apenas a esta demonstração. O CPF é um exemplo de validação, os CEPs têm formato fictício e os arquivos são registros simulados: não envie documentos ou dados reais.
+
+## O que foi implementado
+
+| Informação ou etapa | Por que é pedida |
+| --- | --- |
+| Perfil de investidor | Muda a orientação da primeira etapa; os dados pedidos e as verificações são iguais para todos. |
+| Nome, CPF e nascimento | Relacionam o cadastro à identidade; há validação do CPF e da data no navegador e no servidor. |
+| E-mail | Identifica o canal de retorno; nenhum e-mail é enviado. |
+| País de residência fiscal | Indica qual declaração fiscal faz sentido e quais casos podem exigir análise humana. |
+| Endereço e CEP | Permitem conferir os dados com o comprovante; o CEP é validado por formato, sem consulta aos Correios. |
+| Origem dos recursos | Contextualiza o investimento e permanece sujeita à revisão humana. |
+| Identidade, comprovante, declaração fiscal e origem dos recursos | A leitura, classificação e extração são simuladas; a pessoa confere os campos antes do envio. |
+| Resumo dos termos | Explica em português o pedido de análise, os usos dos documentos e o limite da autorização demonstrativa. |
+| Residência fiscal na divulgação seletiva | A demonstração mostra como responder a uma pergunta de atributo sem incluir nome, CPF, endereço, nascimento ou origem dos recursos naquela resposta. |
+
+O fluxo tem cinco etapas, progresso visível, estimativa inicial total de até cinco minutos e cronômetro decorrido. A interface informa que a estimativa ainda não foi validada com iniciantes. Validações mostram o campo e a correção esperada. O cofre filtra por classificação, validade, campos extraídos e perguntas simples em português. O servidor aplica o acesso por perfil aos endpoints. Cada sessão mantém seu próprio rascunho; casos enviados para revisão aparecem no painel de analista, que pode consultar os três perfis fictícios.
+
+## Preparação para submissão
+
+O edital exige repositório público, demo pública testável sem cadastro, vídeo pitch de até 3 minutos ou slides por link público, campos da página do projeto completos e selo “Projeto enviado”. O código precisa ser declarado original e os componentes de terceiros devem ter licença permissiva. O protótipo usa somente a biblioteca padrão do Python e HTML/CSS/JavaScript sem dependências externas. Veja `docs/entrega-hacklab.md` para um rascunho da página do projeto, roteiro de pitch e checklist dos cinco critérios da banca.
+
+## API local
+
+| Rota | Uso |
+| --- | --- |
+| POST /api/session/start | Abre um perfil fictício ou a sessão de analista. |
+| GET /api/profile, PUT /api/profile | Lê e salva o rascunho do próprio perfil. |
+| POST /api/documents/confirm | Registra que a pessoa conferiu campos extraídos na simulação. |
+| POST /api/documents/resend | Troca um documento fictício ilegível, pendente de correção ou vencido, preservando o histórico. |
+| POST /api/verification/run | Executa a verificação simulada de campos e documentos. |
+| GET /api/cases, GET /api/vault?q=... | Consultas exclusivas do painel do analista. |
+| POST /api/analyst/attribute-proof | Demonstração restrita de resposta ao atributo `tax_country`; outros atributos são recusados. Não cria prova criptográfica. |
+| POST /api/analyst/review | Registra pedido de nova versão ou aprovação/recusa humana simulada com motivo e trilha de auditoria. |
+
+## Limites desta versão
+
+- A leitura automática de documentos e a API de verificação são simulações; não há upload, armazenamento ou leitura de arquivos reais.
+- A busca em linguagem natural e o parecer usam regras determinísticas locais. Os registros de sanções, PEP, notícias e documentos são dados sintéticos da demonstração, vinculados dentro do painel; nenhum agente de IA executa na aplicação e nenhuma fonte externa real é consultada.
+- A divulgação seletiva apenas limita a resposta de demonstração a um atributo permitido. Não verifica emissor, assinatura ou credencial criptográfica, e não substitui o acesso completo do analista ao caso.
+- CPF, CEP, idade e formatos são validados localmente. Não há consulta de identidade, sanções, endereço ou regras regulatórias.
+- A sessão do analista pode ser solicitada por qualquer cliente a `/api/session/start`. A checagem de papel demonstra separação de fluxo, não autentica usuários nem é uma barreira de segurança. Use apenas os dados fictícios incluídos; vincule o papel a uma identidade autenticada antes de processar dados reais.
+- Estado, sessões e histórico ficam apenas na memória do processo e são reiniciados quando o servidor é encerrado.
+- Não abre conta, não assina contrato, não movimenta valores e não produz aprovação de investimento.
+
+## Referências do desafio
+
+- Enunciado oficial — Onboarding em 5 minutos: https://www.hacklabglina.com/#onboarding-em-5-minutos
+- Vídeo oficial do desafio 04: https://www.hacklabglina.com/assets/video/desafios/desafio-04-br.mp4
+- Guia de recursos fornecido para o desafio: 04-guia (1).md (mantido fora do repositório).
