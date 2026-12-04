@@ -10,6 +10,8 @@ A hospedagem usa o plano Free do Render: após 15 minutos sem tráfego, o servi�
 
 ## Rodar localmente
 
+Veja também o [guia de uso](docs/guia-de-uso.md) e os [diagramas de arquitetura](docs/arquitetura.md).
+
 Requer Python 3.10 ou mais recente. Não há dependências externas.
 
     python app.py
