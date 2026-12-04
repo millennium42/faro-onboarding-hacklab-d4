@@ -17,6 +17,7 @@ let vaultResults = [];
 let selectedCase = "";
 let analystRequestVersion = 0;
 let attributeProofRequestVersion = 0;
+let cepLookupVersion = 0;
 let step = 1;
 let startedAt = 0;
 let clockHandle = null;
@@ -86,7 +87,7 @@ function shell(content, focusTarget) {
       '<main id="main" tabindex="-1">' + content + '</main>' +
       '<footer class="site-footer">' +
         '<p>Use apenas dados fictícios. Cadastros enviados ficam visíveis a quem abrir o painel de analista desta demonstração.</p>' +
-        '<p>Dados fictícios · sem integração externa · sem abertura de conta</p>' +
+        '<p>Dados fictícios · somente o CEP vai ao ViaCEP · sem abertura de conta</p>' +
       '</footer>' +
     '</div>';
   if (resendingDocumentId) {
@@ -174,7 +175,7 @@ function renderStart() {
         '<h2>Uma jornada, sem atalhos na verificação.</h2>' +
         '<p>A meta é concluir em até cinco minutos. O cronômetro mostra o tempo decorrido e os campos ficam salvos no perfil de teste enquanto você avança.</p>' +
         '<div class="notice"><strong>O que esta demonstração faz</strong><p>Simula leitura de documentos, checagens de formato e a fila de revisão humana.</p></div>' +
-        '<div class="notice warning top-gap"><strong>O que ela não faz</strong><p>Não recebe arquivos reais, consulta bases externas, aprova investimentos nem abre uma conta.</p></div>' +
+        '<div class="notice warning top-gap"><strong>O que ela não faz</strong><p>Não recebe arquivos reais nem consulta bases de identidade, sanções ou regras regulatórias. Para sugerir o endereço, envia somente o CEP digitado ao ViaCEP. Não aprova investimentos nem abre uma conta.</p></div>' +
         '<p class="hint top-gap">A sessão de analista é simulada, sem autenticação; use somente dados fictícios.</p>' +
         '<button class="button secondary wide-button top-gap" id="openAnalyst" type="button">Abrir painel do analista</button>' +
       '</aside>' +
@@ -213,14 +214,59 @@ function selectField(name, label, value, options, help, full) {
   '</div>';
 }
 
-function textField(name, label, value, help, attrs, full) {
+function textField(name, label, value, help, attrs, full, statusId) {
   return '<div class="field' + (full ? " full" : "") + '">' +
     '<label for="' + name + '">' + escapeHtml(label) + '</label>' +
     '<input id="' + name + '" name="' + name + '" value="' + escapeHtml(value) + '"' +
-      ' aria-describedby="' + name + '-hint ' + name + '-error" ' + (attrs || "") + '>' +
+      ' aria-describedby="' + name + '-hint ' + name + '-error' + (statusId ? " " + statusId : "") + '" ' + (attrs || "") + '>' +
     '<p class="hint" id="' + name + '-hint">' + escapeHtml(help) + '</p>' +
     '<span class="field-error" id="' + name + '-error" aria-live="polite"></span>' +
+    (statusId ? '<span class="hint lookup-status" id="' + statusId + '" role="status" aria-live="polite"></span>' : "") +
   '</div>';
+}
+
+async function lookupAddressByCep(value, isAddressEdited, revision) {
+  const requestVersion = ++cepLookupVersion;
+  const raw = String(value || "").trim();
+  const digits = raw.replace(/\D/g, "");
+  const status = document.getElementById("cepLookupStatus");
+  if (!/^[\d -]+$/.test(raw) || digits.length !== 8) {
+    if (status) status.textContent = "";
+    return;
+  }
+  if (status) status.textContent = "Buscando endereço no ViaCEP…";
+  const currentAddress = document.getElementById("address");
+  if (currentAddress && !(isAddressEdited && isAddressEdited())) {
+    currentAddress.value = "";
+  }
+  try {
+    const response = await fetch("https://viacep.com.br/ws/" + digits + "/json/");
+    const result = await response.json();
+    const cepInput = document.getElementById("cep");
+    if (requestVersion !== cepLookupVersion || revision !== sessionRevision || !cepInput || cepInput.value.replace(/\D/g, "") !== digits) return;
+    if (!response.ok || result.erro) {
+      if (status) status.textContent = "CEP não encontrado. Confira os números ou preencha o endereço manualmente.";
+      return;
+    }
+    const locality = [result.localidade, result.uf].filter(Boolean).join(" - ");
+    const address = [result.logradouro, result.bairro, locality].filter(Boolean).join(", ");
+    const addressInput = document.getElementById("address");
+    if (!address || !addressInput) {
+      if (status) status.textContent = "Não foi possível montar o endereço. Preencha-o manualmente.";
+      return;
+    }
+    if (isAddressEdited && isAddressEdited()) {
+      if (status) status.textContent = "CEP localizado. Mantivemos o endereço que você digitou.";
+      return;
+    }
+    addressInput.value = address;
+    addressInput.dispatchEvent(new Event("input", { bubbles: true }));
+    if (status) status.textContent = "Endereço sugerido. Confira no comprovante e acrescente número e complemento.";
+  } catch (_) {
+    if (requestVersion === cepLookupVersion && revision === sessionRevision && status) {
+      status.textContent = "Não foi possível consultar o ViaCEP. Você pode preencher o endereço manualmente.";
+    }
+  }
 }
 
 function progressMarkup() {
@@ -318,7 +364,7 @@ function stepBody() {
         selectField("tax_country", "País de residência fiscal", profile.tax_country, [
           ["Brasil", "Brasil"], ["Portugal", "Portugal"], ["Estados Unidos", "Estados Unidos"],
         ], "Informe o país em que você declara impostos; ele pode ser diferente da sua nacionalidade ou do endereço do comprovante.") +
-        textField("cep", "CEP fictício", profile.cep, "O CEP ajuda a conferir o endereço; validamos o formato, sem consulta aos Correios.", 'type="text" inputmode="numeric" autocomplete="off" required maxlength="9"') +
+        textField("cep", "CEP de demonstração", profile.cep, "Para testar, use 01001-000. Ao completar os oito dígitos, enviamos somente o CEP ao ViaCEP; o endereço sugerido ficará no perfil fictício visível ao analista. Confira e complete número e complemento.", 'type="text" inputmode="numeric" autocomplete="off" required maxlength="9" pattern="[0-9]{5}-?[0-9]{3}" title="Informe oito dígitos, com ou sem hífen."', false, "cepLookupStatus") +
         textField("address", "Endereço fictício", profile.address, "O comprovante precisa corresponder ao endereço informado.", 'type="text" autocomplete="off" required maxlength="160" minlength="5"', true) +
         selectField("source_of_funds", "Origem dos recursos", profile.source_of_funds, [
           ["Salário", "Salário"], ["Reserva própria", "Reserva própria"], ["Venda de ativo", "Venda de ativo"],
@@ -442,6 +488,14 @@ function renderWizard() {
   const form = document.getElementById("stepForm");
   const formSessionRevision = sessionRevision;
   let submissionInProgress = false;
+  const cepInput = document.getElementById("cep");
+  const addressInput = document.getElementById("address");
+  let addressEdited = false;
+  if (addressInput) addressInput.addEventListener("input", function () { addressEdited = true; });
+  if (cepInput) cepInput.addEventListener("input", function () {
+    addressEdited = false;
+    return lookupAddressByCep(cepInput.value, function () { return addressEdited; }, formSessionRevision);
+  });
   form.addEventListener("input", function () {
     if (step > 3) return;
     clearTimeout(saveHandle);
@@ -803,12 +857,12 @@ async function logout() {
 
 async function loadAnalystData(query) {
   const requestVersion = ++analystRequestVersion;
-  const encoded = encodeURIComponent(query || "");
+  const searchQuery = String(query || "").trim();
   let results;
   try {
     results = await Promise.all([
       api("/api/cases"),
-      api("/api/vault?q=" + encoded),
+      ...(searchQuery ? [api("/api/vault?q=" + encodeURIComponent(searchQuery))] : []),
     ]);
   } catch (error) {
     if (requestVersion !== analystRequestVersion) return false;
@@ -816,7 +870,7 @@ async function loadAnalystData(query) {
   }
   if (requestVersion !== analystRequestVersion) return false;
   cases = results[0];
-  vaultResults = results[1];
+  vaultResults = searchQuery ? results[1] : [];
   if (!selectedCase || !cases.some(function (item) { return item.id === selectedCase; })) {
     selectedCase = cases.length ? cases[0].id : "";
   }
@@ -968,8 +1022,23 @@ async function requestSelectiveDisclosure(profileId) {
   }
 }
 
-function renderAnalyst(focusTarget) {
-  const selected = cases.find(function (item) { return item.id === selectedCase; });
+function openAnalystCase(profileId) {
+  const item = cases.find(function (candidate) { return candidate.id === profileId; });
+  const dialog = document.getElementById("caseDetailDialog");
+  const content = document.getElementById("caseDetailContent");
+  if (!item || !dialog || !content) return;
+  selectedCase = profileId;
+  content.innerHTML = renderCaseDetail(item) + renderSelectiveDisclosure(item);
+  document.getElementById("closeCaseDialog").addEventListener("click", function () { dialog.close(); });
+  const attributeProofButton = document.getElementById("attributeProofButton");
+  if (attributeProofButton) attributeProofButton.addEventListener("click", function () { requestSelectiveDisclosure(item.id); });
+  document.querySelectorAll("[data-review]").forEach(function (button) {
+    button.addEventListener("click", function () { reviewCase(button.dataset.case, button.dataset.review); });
+  });
+  dialog.showModal();
+}
+
+function renderAnalyst(focusTarget, reopenCase) {
   const needsHelp = cases.filter(function (item) { return item.missing_documents && item.missing_documents.length; }).length;
   const human = cases.filter(function (item) { return item.state === "in_review"; }).length;
   const caseCards = cases.map(function (item) {
@@ -983,12 +1052,12 @@ function renderAnalyst(focusTarget) {
       item.state === "in_review" ? "pending" :
       item.state === "pending_docs" ? "alert" :
       "neutral";
-    return '<article class="case-card' + (item.id === selectedCase ? " selected" : "") + '">' +
+    return '<article class="case-card">' +
       '<span class="eyebrow">' + escapeHtml(item.id) + '</span>' +
       '<h3>' + escapeHtml(item.profile.full_name) + '</h3>' +
       '<p>' + escapeHtml(item.persona) + '</p>' +
       badge(state, tone) +
-      '<button class="button secondary" type="button" data-select-case="' + item.id + '">Abrir parecer</button>' +
+      '<button class="button secondary" type="button" data-select-case="' + item.id + '">Abrir análise</button>' +
     '</article>';
   }).join("");
   shell(
@@ -1005,35 +1074,46 @@ function renderAnalyst(focusTarget) {
     '</div>' +
     '<div class="analyst-grid">' +
       '<aside><h2>Casos</h2><div class="case-list top-gap">' + caseCards + '</div></aside>' +
-      '<div class="vault-area">' + renderSelectiveDisclosure(selected) + renderCaseDetail(selected) +
+      '<div class="vault-area">' +
         '<section class="panel top-gap"><div class="panel-title"><div><span class="eyebrow">Busca no cofre</span><h2 class="heading-top-small">Pergunte pelos documentos</h2></div>' +
           '<span class="badge neutral">Busca por campos do cofre</span></div>' +
           '<form class="vault-search" id="vaultSearch"><label class="sr-only" for="vaultQuery">Pergunta de busca</label>' +
-            '<input class="search-input" id="vaultQuery" name="q" type="search" aria-describedby="vaultQueryHint" placeholder="Ex.: qual o endereço do cliente?" value="' + escapeHtml(document.getElementById("vaultQuery") ? document.getElementById("vaultQuery").value : "") + '">' +
+            '<input class="search-input" id="vaultQuery" name="q" type="search" required aria-describedby="vaultQueryHint" placeholder="Ex.: qual o endereço do cliente?" value="' + escapeHtml(document.getElementById("vaultQuery") ? document.getElementById("vaultQuery").value : "") + '">' +
             '<button class="button" type="submit">Buscar</button></form>' +
           '<div class="notice error top-gap" id="analystSearchStatus" role="status" aria-live="polite" hidden></div>' +
           '<p class="hint" id="vaultQueryHint">Entende perguntas simples sobre endereço, pendências e validade. Para buscar por CPF, informe os 11 dígitos completos. Para CEP, inclua “CEP” na busca.</p>' +
           '<div class="vault-results" id="vaultResults">' + vaultResults.map(renderVaultCard).join("") + '</div>' +
         '</section>' +
       '</div>' +
-    '</div>',
-    focusTarget
+    '</div>' +
+    '<dialog class="analyst-dialog" id="caseDetailDialog" aria-labelledby="caseDetailDialogTitle">' +
+      '<div class="analyst-dialog-header"><div><span class="eyebrow">Revisão individual</span><h2 id="caseDetailDialogTitle">Análise do cadastro</h2></div>' +
+        '<button class="button secondary" id="closeCaseDialog" type="button" aria-label="Fechar análise" autofocus>Fechar</button></div>' +
+      '<div class="analyst-dialog-body" id="caseDetailContent"></div>' +
+    '</dialog>',
+    reopenCase ? "closeCaseDialog" : focusTarget
   );
+  const caseDetailDialog = document.getElementById("caseDetailDialog");
+  if (caseDetailDialog) caseDetailDialog.addEventListener("close", function () {
+    const trigger = Array.from(document.querySelectorAll("[data-select-case]")).find(function (button) {
+      return button.dataset.selectCase === selectedCase;
+    });
+    if (trigger) trigger.focus();
+  });
   document.querySelectorAll("[data-select-case]").forEach(function (button) {
     button.addEventListener("click", function () {
-      selectedCase = button.dataset.selectCase;
-      renderAnalyst();
+      openAnalystCase(button.dataset.selectCase);
     });
   });
-  const attributeProofButton = document.getElementById("attributeProofButton");
-  if (attributeProofButton) attributeProofButton.addEventListener("click", function () { requestSelectiveDisclosure(selected.id); });
-  document.querySelectorAll("[data-review]").forEach(function (button) {
-    button.addEventListener("click", function () { reviewCase(button.dataset.case, button.dataset.review); });
-  });
+  if (reopenCase && selectedCase) openAnalystCase(selectedCase);
   const search = document.getElementById("vaultSearch");
   search.addEventListener("submit", async function (event) {
     event.preventDefault();
-    const query = document.getElementById("vaultQuery").value;
+    const query = document.getElementById("vaultQuery").value.trim();
+    if (!query) {
+      showStatus("analystSearchStatus", "Digite uma pergunta para buscar no cofre.", "warning");
+      return;
+    }
     try {
       if (!(await loadAnalystData(query)) || session.role !== "analyst") return;
       renderAnalyst("vaultQuery");
@@ -1078,12 +1158,12 @@ async function reviewCase(profileId, action) {
     if (index < 0) cases.push(updatedCase);
     else cases[index] = updatedCase;
     selectedCase = profileId;
-    renderAnalyst();
+    renderAnalyst("closeCaseDialog", true);
     showStatus("analystReviewStatus", "A ação foi registrada. O painel não atualizou; recarregue a página antes de tomar outra ação.");
     return;
   }
   selectedCase = profileId;
-  renderAnalyst();
+  renderAnalyst("closeCaseDialog", true);
 }
 
 async function boot() {

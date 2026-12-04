@@ -30,13 +30,15 @@ Para testar resposta lenta em vez de perda, mantenha o app em `8765` e inicie o 
 
 ## Demonstrações
 
+No painel do analista, a página inicial mostra os casos e indicadores; “Abrir análise” reúne dados, documentos, evidências e decisão em um modal que fecha pelo botão ou por Esc. A busca do cofre carrega resultados somente após uma pergunta.
+
 - **TESTE-001 — Primeiro investimento:** dados e documentos fictícios compatíveis. Depois das conferências automáticas, o caso segue para revisão humana.
 - **TESTE-002 — Já investe no exterior:** comprovante de residência cortado. A mensagem explica o problema, preserva os outros campos e permite simular o envio de uma nova versão, mantendo o histórico.
 - **TESTE-003 — Renda internacional:** além do país divergente e da declaração fiscal vencida, a fonte sintética contém um registro com o mesmo nome e ano de nascimento. O painel identifica isso como possível homonímia fictícia, lista o que não foi verificado e deixa a decisão à pessoa analista. O analista pode pedir uma nova versão; o reenvio preserva o documento anterior e relê os campos.
 - **Painel do analista:** mostra classificações, extrações, validade, checagens automáticas e um parecer determinístico com fontes inventadas para a demonstração; ele também informa o que não foi possível verificar. Links internos abrem esses registros sintéticos. O analista registra aprovação ou recusa com motivo e trilha de auditoria. Experimente as buscas “qual o endereço do cliente?”, `Rua das Amostras, 100` (endereço com número), “CPF da Marina”, `52998224725` e `529 982 247 25` (CPF completo, com ou sem pontuação ou espaços), `CPF 529.982`, `529`, `Marina 529`, `12345`, `529.982`, `529 982` e `5299822472` (fragmentos parciais recusados com orientação), `TESTE-001`, `TESTE-00` (ID incompleto recusado), `CEP 12345-678` e “o que falta ou venceu?”.
 - **Divulgação seletiva:** no painel, “Mostrar somente residência fiscal” retorna o país declarado e os nomes dos demais atributos que não foram incluídos nessa resposta. É uma demonstração local, não uma credencial assinada nem uma prova criptográfica; a ficha completa continua disponível separadamente ao analista.
 
-Todos os valores são inventados e destinados apenas a esta demonstração. O CPF é um exemplo de validação, os CEPs têm formato fictício e os arquivos são registros simulados: não envie documentos ou dados reais.
+Perfis, documentos e campos pré-preenchidos são fictícios. Ao completar um CEP brasileiro válido, o navegador envia somente seus dígitos ao ViaCEP e usa o resultado como sugestão de endereço. Não digite seu CEP pessoal nesta demonstração: o valor e o endereço sugerido podem ficar visíveis no painel simulado do analista. Os arquivos são registros simulados; não envie documentos ou outros dados reais.
 
 ## O que foi implementado
 
@@ -46,7 +48,7 @@ Todos os valores são inventados e destinados apenas a esta demonstração. O CP
 | Nome, CPF e nascimento | Relacionam o cadastro à identidade; há validação do CPF e da data no navegador e no servidor. |
 | E-mail | Identifica o canal de retorno; nenhum e-mail é enviado. |
 | País de residência fiscal | Indica qual declaração fiscal faz sentido e quais casos podem exigir análise humana. |
-| Endereço e CEP | Permitem conferir os dados com o comprovante; o CEP é validado por formato, sem consulta aos Correios. |
+| Endereço e CEP | Permitem conferir os dados com o comprovante; ao completar oito dígitos, o navegador consulta o ViaCEP e sugere logradouro, bairro, cidade e UF. A pessoa confere e completa número e complemento. |
 | Origem dos recursos | Contextualiza o investimento e permanece sujeita à revisão humana. |
 | Identidade, comprovante, declaração fiscal e origem dos recursos | A leitura, classificação e extração são simuladas; a pessoa confere os campos antes do envio. |
 | Resumo dos termos | Explica em português o pedido de análise, os usos dos documentos e o limite da autorização demonstrativa. |
@@ -76,9 +78,9 @@ O edital exige repositório público, demo pública testável sem cadastro, víd
 ## Limites desta versão
 
 - A leitura automática de documentos e a API de verificação são simulações; não há upload, armazenamento ou leitura de arquivos reais.
-- A busca em linguagem natural e o parecer usam regras determinísticas locais. Os registros de sanções, PEP, notícias e documentos são dados sintéticos da demonstração, vinculados dentro do painel; nenhum agente de IA executa na aplicação e nenhuma fonte externa real é consultada.
+- A busca em linguagem natural e o parecer usam regras determinísticas locais. Os registros de sanções, PEP, notícias e documentos são dados sintéticos da demonstração, vinculados dentro do painel; nenhum agente de IA executa na aplicação e nenhuma fonte de identidade, sanções ou notícias é consultada. A única consulta externa é ao ViaCEP, limitada aos dígitos do CEP para sugerir endereço.
 - A divulgação seletiva apenas limita a resposta de demonstração a um atributo permitido. Não verifica emissor, assinatura ou credencial criptográfica, e não substitui o acesso completo do analista ao caso.
-- CPF, CEP, idade e formatos são validados localmente. Não há consulta de identidade, sanções, endereço ou regras regulatórias.
+- CPF, idade e formatos são validados localmente. O endereço sugerido pelo ViaCEP não verifica residência nem substitui o comprovante. Não há consulta de identidade, sanções ou regras regulatórias.
 - A sessão do analista pode ser solicitada por qualquer cliente a `/api/session/start`. A checagem de papel demonstra separação de fluxo, não autentica usuários nem é uma barreira de segurança. Use apenas os dados fictícios incluídos; vincule o papel a uma identidade autenticada antes de processar dados reais.
 - Estado, sessões e histórico ficam apenas na memória do processo e são reiniciados quando o servidor é encerrado.
 - Não abre conta, não assina contrato, não movimenta valores e não produz aprovação de investimento.
@@ -91,6 +93,7 @@ O edital exige repositório público, demo pública testável sem cadastro, víd
 - Jornada de abertura de conta da Avenue: https://avenue.us/duvidas/qual-o-passo-a-passo-para-abertura-de-conta/
 - Conta internacional da Schwab: https://international.schwab.com/content/how-to-open-international-account
 - Verificação de endereço da Wise: https://wise.com/help/articles/2949804/how-does-wise-verify-my-address?origin=search-address
+- ViaCEP, webservice público de consulta de CEP: https://viacep.com.br/
 - Verificação de origem dos recursos da Revolut: https://help.revolut.com/help/profile-and-plan/profile-plan/verifying-identity/documents-for-the-source-of-funds-verification/
 
 O comparativo dessas páginas é documental: não cobre toda a interface autenticada e não prova que recursos não descritos estejam ausentes em outros produtos.

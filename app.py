@@ -439,7 +439,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+            "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://viacep.com.br; "
             "img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
         )
         self.send_header("Content-Length", str(len(body)))
